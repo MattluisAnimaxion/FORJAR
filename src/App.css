@@ -1,0 +1,453 @@
+
+.homepage {
+  width: 100%;
+  min-height: 100vh;
+  background: #65008c;
+  color: white;
+  overflow: hidden;
+}
+
+.hero {
+  min-height: 875px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 100px 20px 0;
+}
+
+.forjar-logo {
+  display: block;
+  width: min(75%, 430px);
+  height: auto;
+  object-fit: contain;
+  animation: logoReveal 1.5s ease both;
+}
+
+.hero-description {
+  font-family: Arial, sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 4px;
+  margin-top: 20px;
+  animation: slideUp 1.2s ease 0.5s both;
+}
+
+.hero-message {
+  width: 100%;
+  margin-top: 165px;
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-size: 27px;
+  letter-spacing: 2px;
+}
+
+.hero-message p {
+  margin: 25px 0;
+  animation: slideUp 1.2s ease both;
+}
+
+.hero-message p:nth-child(1) {
+  animation-delay: 0.9s;
+}
+
+.hero-message p:nth-child(2) {
+  animation-delay: 1.3s;
+}
+
+.action-section {
+  width: 100%;
+  min-height: 330px;
+  background: #050505;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 30px;
+  padding: 20px 25px;
+  border-top: 2px solid #333;
+  border-bottom: 2px solid #333;
+}
+
+.action-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+}
+
+.action-coin {
+  width: 145px;
+  height: 115px;
+  object-fit: contain;
+  margin-bottom: 10px;
+  animation: coinFloat 3s ease-in-out infinite;
+}
+
+.action-card:nth-child(2) .action-coin {
+  animation-delay: 1.5s;
+}
+
+.action-card h2 {
+  font-family: Arial, sans-serif;
+  font-size: clamp(19px, 3.5vw, 43px);
+  font-weight: 900;
+  letter-spacing: 3px;
+  white-space: nowrap;
+  margin: 5px 0 12px;
+  animation: slideUp 1s ease 0.3s both;
+}
+
+.launch-title {
+  color: #00d9ed;
+}
+
+.trade-title {
+  color: white;
+}
+
+/* IMAGE BUTTONS */
+
+.image-button {
+  width: 160px;
+  height: 125px;
+  border: 2px solid #d9a7f1;
+  border-radius: 8px;
+  outline: none;
+  background: transparent;
+  padding: 15px;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  animation: slideUp 1s ease 0.6s both;
+  transition: background 0.3s ease, transform 0.3s ease;
+}
+
+.image-button:hover {
+  background: rgba(217, 167, 241, 0.12);
+}
+
+.image-button img {
+  width: 105px;
+  height: 90px;
+  object-fit: contain;
+  animation: gentleFloat 3s ease-in-out infinite;
+  transition: transform 0.3s ease;
+  pointer-events: none;
+}
+
+.image-button:hover img {
+  transform: scale(1.12);
+}
+
+.image-button:focus-visible {
+  outline: 2px solid #DDAAFF;
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+.candle-button img {
+  width: 100px;
+  height: 90px;
+  animation-delay: 1s;
+}
+
+.about-section {
+  min-height: 400px;
+  background: #310044;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 80px 20px;
+}
+
+.about-link {
+  border: none;
+  background: transparent;
+  color: white;
+  font-family: Arial, sans-serif;
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  cursor: pointer;
+  transition: color 0.3s ease, transform 0.3s ease;
+}
+
+.about-link:hover {
+  color: #e6a8ff;
+  transform: scale(1.08);
+}
+
+/* ABOUT PAGE */
+
+.about-page {
+  min-height: 100vh;
+  padding: 70px 7%;
+  color: white;
+  background: linear-gradient(
+    140deg,
+    #15001f,
+    #310044,
+    #520078,
+    #21002f
+  );
+  background-size: 200% 200%;
+  animation: gradientMove 12s ease infinite;
+}
+
+.about-header {
+  text-align: center;
+  margin-bottom: 70px;
+  animation: slideUp 1s ease both;
+}
+
+.about-header h1 {
+  font-size: clamp(35px, 6vw, 65px);
+  font-weight: 900;
+  letter-spacing: 5px;
+}
+
+.about-header p {
+  margin-top: 15px;
+  font-size: 15px;
+  letter-spacing: 5px;
+  color: #d9a7f1;
+}
+
+.about-content {
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.about-card {
+  padding: 30px;
+  margin-bottom: 35px;
+  background: rgba(15, 0, 25, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  animation: slideUp 1s ease both;
+}
+
+.about-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  margin-bottom: 15px;
+}
+
+.about-card-heading img {
+  width: 125px;
+  height: 125px;
+  object-fit: contain;
+  animation: coinFloat 3s ease-in-out infinite;
+}
+
+.about-card-heading h2 {
+  font-size: clamp(20px, 3vw, 32px);
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.about-card p {
+  padding-left: 150px;
+  color: #eadcf1;
+  font-size: 18px;
+  line-height: 1.8;
+}
+
+.back-home-button {
+  display: block;
+  margin: 65px auto 20px;
+  padding: 17px 35px;
+  border: 2px solid #d9a7f1;
+  border-radius: 8px;
+  background: transparent;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  cursor: pointer;
+  transition: background 0.3s ease, transform 0.3s ease;
+}
+
+.back-home-button:hover {
+  background: #65008c;
+  transform: translateY(-4px);
+}
+
+/* ANIMATIONS */
+
+@keyframes logoReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(35px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes coinFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-15px);
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes gradientMove {
+  0% {
+    background-position: 0% 50%;
+  }
+
+  50% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .hero {
+    min-height: 875px;
+    padding-top: 100px;
+  }
+
+  .forjar-logo {
+    width: 90%;
+  }
+
+  .hero-description {
+    font-size: 17px;
+    letter-spacing: 3px;
+  }
+
+  .hero-message {
+    margin-top: 165px;
+    font-size: 19px;
+    letter-spacing: 1px;
+  }
+
+  .action-section {
+    min-height: 325px;
+    gap: 5px;
+    padding: 20px 8px;
+  }
+
+  .action-coin {
+    width: 105px;
+    height: 95px;
+  }
+
+  .action-card h2 {
+    font-size: clamp(15px, 4vw, 21px);
+    letter-spacing: 1px;
+  }
+
+  .image-button {
+    width: 125px;
+    height: 110px;
+    padding: 10px;
+  }
+
+  .image-button img {
+    width: 85px;
+    height: 80px;
+  }
+
+  .about-section {
+    min-height: 350px;
+  }
+
+  .about-page {
+    padding: 45px 18px;
+  }
+
+  .about-header {
+    margin-bottom: 45px;
+  }
+
+  .about-header p {
+    font-size: 11px;
+    letter-spacing: 3px;
+  }
+
+  .about-card {
+    padding: 20px;
+    margin-bottom: 25px;
+  }
+
+  .about-card-heading {
+    gap: 12px;
+  }
+
+  .about-card-heading img {
+    width: 85px;
+    height: 85px;
+  }
+
+  .about-card-heading h2 {
+    font-size: 19px;
+    letter-spacing: 1px;
+  }
+
+  .about-card p {
+    padding-left: 0;
+    font-size: 16px;
+    line-height: 1.7;
+  }
+}
+
+/* REDUCED MOTION */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
