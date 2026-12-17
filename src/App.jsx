@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { connectWallet, disconnectWallet } from "./wallet";
+import {
+  connectWallet,
+  disconnectWallet,
+  sendPlatformFee,
+  verifyPlatformFeeTransaction,
+  PLATFORM_FEE_SOL,
+  PLATFORM_FEE_RECIPIENT,
+  createDevnetToken,
+} from "./wallet";
 import "./App.css";
 
 function App() {
@@ -9,6 +17,11 @@ function App() {
   const [walletMessage, setWalletMessage] = useState("");
   const [connectedWallet, setConnectedWallet] = useState(null);
   const [walletLoading, setWalletLoading] = useState(false);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState("");
+  const [paymentVerificationLoading, setPaymentVerificationLoading] = useState(false);
+  const [tokenMintLoading, setTokenMintLoading] = useState(false);
+  const [tokenMintMessage, setTokenMintMessage] = useState("");
 
   const handleWalletConnect = async () => {
     setWalletLoading(true);
@@ -48,8 +61,12 @@ function App() {
   const [accountName, setAccountName] = useState("");
   const [accountEmail, setAccountEmail] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [recoveryEmailSent, setRecoveryEmailSent] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -61,12 +78,48 @@ function App() {
   const [projectName, setProjectName] = useState("");
   const [category, setCategory] = useState("");
   const [projectIdea, setProjectIdea] = useState("");
+  const [conceptImage, setConceptImage] = useState(null);
+  const [conceptImagePreview, setConceptImagePreview] = useState("");
+  const [applicationSubmitting, setApplicationSubmitting] = useState(false);
   const [applications, setApplications] = useState([]);
+
+  useEffect(() => {
+    if (!conceptImage) {
+      setConceptImagePreview("");
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(conceptImage);
+    setConceptImagePreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [conceptImage]);
 
   // TOKEN DETAILS
   const [tokenName, setTokenName] = useState("");
   const [tokenSymbol, setTokenSymbol] = useState("");
   const [tokenDescription, setTokenDescription] = useState("");
+  const [tokenLogo, setTokenLogo] = useState(null);
+  const [tokenLogoPreview, setTokenLogoPreview] = useState("");
+  const [tokenUploadLoading, setTokenUploadLoading] = useState(false);
+  const [mintAddress, setMintAddress] = useState("");
+  const [mintTransaction, setMintTransaction] = useState("");
+  const [developerWalletAddress, setDeveloperWalletAddress] = useState("");
+  const [dexName, setDexName] = useState("");
+  const [poolAddress, setPoolAddress] = useState("");
+  const [poolTransaction, setPoolTransaction] = useState("");
+  const [liquiditySolAmount, setLiquiditySolAmount] = useState("");
+  const [liquidityTokenAmount, setLiquidityTokenAmount] = useState("");
+
+  useEffect(() => {
+    if (!tokenLogo) {
+      setTokenLogoPreview("");
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(tokenLogo);
+    setTokenLogoPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [tokenLogo]);
 
   // TOKEN CREATION SETTINGS
   const [tokenSupply, setTokenSupply] = useState("1000000000");
@@ -154,6 +207,7 @@ function App() {
     projectName: row.concept_name,
     category: row.category || "Other",
     projectIdea: row.concept_description,
+    conceptImagePath: row.concept_image_path || null,
     status: row.status,
     submittedAt: row.created_at
       ? new Date(row.created_at).toLocaleString()
@@ -167,7 +221,20 @@ function App() {
     paymentConfirmedAt: row.payment_confirmed_at
       ? new Date(row.payment_confirmed_at).toLocaleString()
       : null,
+    paymentTxSignature: row.payment_tx_signature || null,
+    paymentSenderWallet: row.payment_sender_wallet || null,
+    paymentRecipientWallet: row.payment_recipient_wallet || null,
+    paymentAmountSol: row.payment_amount_sol == null
+      ? null
+      : Number(row.payment_amount_sol),
+    paymentNetwork: row.payment_network || null,
   });
+
+  const getConceptImageUrl = (imagePath) => {
+    if (!imagePath) return "";
+    return supabase.storage.from("concept-images").getPublicUrl(imagePath)
+      .data.publicUrl;
+  };
 
   const getDeveloperApplication = () =>
     applications.find(
@@ -265,11 +332,19 @@ function App() {
     start();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
         const user = session?.user || null;
         setAuthUser(user);
 
         if (active) {
+          if (event === "PASSWORD_RECOVERY") {
+            setNewPassword("");
+            setConfirmNewPassword("");
+            setAccountMessage("");
+            setCurrentPage("resetPassword");
+            return;
+          }
+
           Promise.resolve().then(async () => {
             await loadDeveloperData(user);
 
@@ -330,6 +405,36 @@ function App() {
           : null;
     }
 
+    if (
+      Object.prototype.hasOwnProperty.call(changes, "paymentTxSignature")
+    ) {
+      databaseChanges.payment_tx_signature = changes.paymentTxSignature;
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(changes, "paymentSenderWallet")
+    ) {
+      databaseChanges.payment_sender_wallet = changes.paymentSenderWallet;
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(changes, "paymentRecipientWallet")
+    ) {
+      databaseChanges.payment_recipient_wallet = changes.paymentRecipientWallet;
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(changes, "paymentAmountSol")
+    ) {
+      databaseChanges.payment_amount_sol = changes.paymentAmountSol;
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(changes, "paymentNetwork")
+    ) {
+      databaseChanges.payment_network = changes.paymentNetwork;
+    }
+
     const { data: updatedRow, error } = await supabase
       .from("developer_applications")
       .update(databaseChanges)
@@ -363,6 +468,81 @@ function App() {
 
   const updateApplicationStatus = async (id, status) => {
     await updateApplication(id, { status });
+  };
+
+  const handlePlatformFeePayment = async (application) => {
+    setPaymentLoading(true);
+    setPaymentMessage("");
+
+    try {
+      if (!connectedWallet?.publicKey) {
+        throw new Error("Connect your Phantom Devnet wallet before paying.");
+      }
+
+      const payment = await sendPlatformFee(connectedWallet.publicKey);
+
+      const saved = await updateApplication(application.id, {
+        paymentStatus: "Awaiting admin confirmation",
+        paymentSubmittedAt: new Date().toISOString(),
+        paymentTxSignature: payment.signature,
+        paymentSenderWallet: payment.sender,
+        paymentRecipientWallet: payment.recipient,
+        paymentAmountSol: payment.amountSol,
+        paymentNetwork: payment.network,
+        status: "Payment submitted",
+      });
+
+      if (saved) {
+        setPaymentMessage("Devnet transfer sent and recorded. FORJAR admin must verify it on-chain.");
+        setCurrentPage("developerRoom");
+      } else {
+        setPaymentMessage(`The Devnet transfer was sent, but FORJAR could not save its record. Do not send it again. Transaction signature: ${payment.signature}`);
+      }
+    } catch (error) {
+      setPaymentMessage(error?.message || "The Devnet payment could not be completed.");
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
+
+  const handleConfirmPlatformFee = async (application) => {
+    setPaymentVerificationLoading(true);
+    setPaymentMessage("");
+
+    try {
+      if (!application.paymentTxSignature || !application.paymentSenderWallet) {
+        throw new Error("This application has no recorded transaction signature and sender wallet.");
+      }
+
+      if (
+        application.paymentRecipientWallet !== PLATFORM_FEE_RECIPIENT ||
+        Number(application.paymentAmountSol) !== PLATFORM_FEE_SOL ||
+        application.paymentNetwork !== "Devnet"
+      ) {
+        throw new Error("The saved payment details do not match FORJAR's configured Devnet test payment.");
+      }
+
+      await verifyPlatformFeeTransaction({
+        signature: application.paymentTxSignature,
+        expectedSender: application.paymentSenderWallet,
+        expectedRecipient: PLATFORM_FEE_RECIPIENT,
+        expectedAmountSol: PLATFORM_FEE_SOL,
+      });
+
+      const saved = await updateApplication(application.id, {
+        paymentStatus: "Confirmed",
+        paymentConfirmedAt: new Date().toISOString(),
+        status: "Approved",
+      });
+
+      if (saved) {
+        setPaymentMessage("On-chain Devnet transfer verified. Platform fee confirmed; token details are now unlocked.");
+      }
+    } catch (error) {
+      setPaymentMessage(error?.message || "On-chain verification failed. Payment was not confirmed.");
+    } finally {
+      setPaymentVerificationLoading(false);
+    }
   };
 
   const openAccountPage = () => {
@@ -419,6 +599,65 @@ function App() {
     );
 
     setCurrentPage("verify");
+  };
+
+  const handlePasswordResetRequest = async (event) => {
+    event.preventDefault();
+    setAccountMessage("");
+
+    const email = accountEmail.trim().toLowerCase();
+
+    if (!email) {
+      setAccountMessage("Enter the email address for your FORJAR account.");
+      return;
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/`,
+    });
+
+    if (error) {
+      setAccountMessage(error.message);
+      return;
+    }
+
+    setRecoveryEmailSent(true);
+    setAccountMessage(
+      "If an account exists for that email, Supabase has sent a password reset link. Check your inbox and spam folder."
+    );
+  };
+
+  const handlePasswordUpdate = async (event) => {
+    event.preventDefault();
+    setAccountMessage("");
+
+    if (newPassword.length < 8) {
+      setAccountMessage("Use a new password with at least 8 characters.");
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setAccountMessage("Your new passwords do not match.");
+      return;
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+
+    if (error) {
+      setAccountMessage(error.message);
+      return;
+    }
+
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setAccountPassword("");
+    setAccountMessage("Password updated successfully. You can now log in with your new password.");
+
+    await supabase.auth.signOut();
+    setAccountMode("login");
+    setCurrentPage("account");
   };
 
   const handleLogin = async (event) => {
@@ -632,6 +871,139 @@ function App() {
     );
   }
 
+  // PASSWORD RESET REQUEST
+  if (currentPage === "forgotPassword") {
+    return (
+      <main style={pageStyle}>
+        <div style={{ maxWidth: "650px", margin: "0 auto" }}>
+          <button
+            style={backButtonStyle}
+            onClick={() => {
+              setRecoveryEmailSent(false);
+              setAccountMessage("");
+              setCurrentPage("account");
+            }}
+          >
+            ← BACK TO LOGIN
+          </button>
+
+          <header style={headingStyle}>
+            <img src="/images/forjar.png" alt="FORJAR" style={logoStyle} />
+            <h1 style={{ fontSize: "clamp(28px, 6vw, 45px)", letterSpacing: "2px" }}>
+              RESET YOUR PASSWORD
+            </h1>
+            <p style={{ color: "#DDB5F0", marginTop: "15px" }}>
+              Enter the email address connected to your FORJAR account.
+            </p>
+          </header>
+
+          <section style={panelStyle}>
+            <form onSubmit={handlePasswordResetRequest}>
+              <label style={labelStyle}>
+                EMAIL ADDRESS
+                <input
+                  style={inputStyle}
+                  type="email"
+                  placeholder="Your account email"
+                  value={accountEmail}
+                  onChange={(event) => setAccountEmail(event.target.value)}
+                  required
+                />
+              </label>
+
+              {accountMessage && (
+                <p style={{ color: recoveryEmailSent ? "#75E0AE" : "#FF9AAB", marginTop: "18px", lineHeight: "1.7" }}>
+                  {accountMessage}
+                </p>
+              )}
+
+              <button type="submit" style={primaryButtonStyle}>
+                SEND RESET LINK
+              </button>
+            </form>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  // SET NEW PASSWORD AFTER OPENING THE EMAIL LINK
+  if (currentPage === "resetPassword") {
+    return (
+      <main style={pageStyle}>
+        <div style={{ maxWidth: "650px", margin: "0 auto" }}>
+          <header style={headingStyle}>
+            <img src="/images/forjar.png" alt="FORJAR" style={logoStyle} />
+            <h1 style={{ fontSize: "clamp(28px, 6vw, 45px)", letterSpacing: "2px" }}>
+              CREATE A NEW PASSWORD
+            </h1>
+            <p style={{ color: "#DDB5F0", marginTop: "15px" }}>
+              Choose a new password for your FORJAR account.
+            </p>
+          </header>
+
+          <section style={panelStyle}>
+            <form onSubmit={handlePasswordUpdate}>
+              <label style={labelStyle}>
+                NEW PASSWORD
+                <input
+                  style={inputStyle}
+                  type={showPasswords ? "text" : "password"}
+                  placeholder="At least 8 characters"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  minLength={8}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+
+              <label style={labelStyle}>
+                CONFIRM NEW PASSWORD
+                <input
+                  style={inputStyle}
+                  type={showPasswords ? "text" : "password"}
+                  placeholder="Enter the new password again"
+                  value={confirmNewPassword}
+                  onChange={(event) => setConfirmNewPassword(event.target.value)}
+                  minLength={8}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setShowPasswords((visible) => !visible)}
+                style={{
+                  display: "block",
+                  margin: "8px 0 16px",
+                  padding: "6px 0",
+                  background: "transparent",
+                  border: "none",
+                  color: "#DDAAFF",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                }}
+              >
+                {showPasswords ? "HIDE PASSWORDS" : "SHOW PASSWORDS"}
+              </button>
+              {accountMessage && (
+                <p style={{ color: "#FF9AAB", marginTop: "18px", lineHeight: "1.7" }}>
+                  {accountMessage}
+                </p>
+              )}
+
+              <button type="submit" style={primaryButtonStyle}>
+                UPDATE PASSWORD
+              </button>
+            </form>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
   // DEVELOPER ACCOUNT
   if (currentPage === "account") {
     return (
@@ -759,7 +1131,7 @@ function App() {
                     PASSWORD
                     <input
                       style={inputStyle}
-                      type="password"
+                      type={showPasswords ? "text" : "password"}
                       placeholder="Create a password"
                       value={accountPassword}
                       onChange={(event) =>
@@ -774,7 +1146,7 @@ function App() {
                     CONFIRM PASSWORD
                     <input
                       style={inputStyle}
-                      type="password"
+                      type={showPasswords ? "text" : "password"}
                       placeholder="Enter your password again"
                       value={confirmPassword}
                       onChange={(event) =>
@@ -783,6 +1155,22 @@ function App() {
                       minLength={6}
                       required
                     />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((visible) => !visible)}
+                    style={{
+                      display: "block",
+                      margin: "8px 0 16px",
+                      padding: "6px 0",
+                      background: "transparent",
+                      border: "none",
+                      color: "#DDAAFF",
+                      cursor: "pointer",
+                      fontSize: "13px",
+                    }}
+                  >
+                    {showPasswords ? "HIDE PASSWORDS" : "SHOW PASSWORDS"}
+                  </button>
                   </label>
 
                   {accountMessage && (
@@ -839,7 +1227,7 @@ function App() {
                     PASSWORD
                     <input
                       style={inputStyle}
-                      type="password"
+                      type={showPasswords ? "text" : "password"}
                       placeholder="Your password"
                       value={accountPassword}
                       onChange={(event) =>
@@ -849,6 +1237,22 @@ function App() {
                     />
                   </label>
 
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((visible) => !visible)}
+                    style={{
+                      display: "block",
+                      margin: "8px 0 16px",
+                      padding: "6px 0",
+                      background: "transparent",
+                      border: "none",
+                      color: "#DDAAFF",
+                      cursor: "pointer",
+                      fontSize: "13px",
+                    }}
+                  >
+                    {showPasswords ? "HIDE PASSWORDS" : "SHOW PASSWORDS"}
+                  </button>
                   {accountMessage && (
                     <p
                       style={{
@@ -865,6 +1269,28 @@ function App() {
                     style={primaryButtonStyle}
                   >
                     LOGIN TO FORJAR
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMessage("");
+                      setRecoveryEmailSent(false);
+                      setCurrentPage("forgotPassword");
+                    }}
+                    style={{
+                      display: "block",
+                      margin: "18px auto 0",
+                      padding: "8px",
+                      background: "transparent",
+                      border: "none",
+                      color: "#DDAAFF",
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                      fontSize: "14px",
+                    }}
+                  >
+                    Forgot password?
                   </button>
                 </form>
               </>
@@ -1136,10 +1562,36 @@ function App() {
               </div>
             ) : (
               <form
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                   event.preventDefault();
+                  if (applicationSubmitting) return;
 
-                  const submitApplication = async () => {
+                  if (!conceptImage) {
+                    setAccountMessage("Please upload your project's meme image before submitting.");
+                    return;
+                  }
+
+                  setApplicationSubmitting(true);
+                  setAccountMessage("");
+                  let uploadedImagePath = null;
+
+                  try {
+                    const extension = conceptImage.name.split(".").pop()?.toLowerCase() || "png";
+                    const safeExtension = /^[a-z0-9]+$/.test(extension) ? extension : "png";
+                    uploadedImagePath = `${authUser.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${safeExtension}`;
+
+                    const { error: uploadError } = await supabase.storage
+                      .from("concept-images")
+                      .upload(uploadedImagePath, conceptImage, {
+                        cacheControl: "3600",
+                        upsert: false,
+                        contentType: conceptImage.type,
+                      });
+
+                    if (uploadError) {
+                      throw new Error(`Image upload failed: ${uploadError.message}`);
+                    }
+
                     const { data, error } = await supabase
                       .from("developer_applications")
                       .insert({
@@ -1149,16 +1601,16 @@ function App() {
                         concept_name: projectName.trim(),
                         category,
                         concept_description: projectIdea.trim(),
+                        concept_image_path: uploadedImagePath,
                         status: "Pending review",
                       })
                       .select("*")
                       .single();
 
                     if (error) {
-                      setAccountMessage(
-                        `Application could not be submitted: ${error.message}`
-                      );
-                      return;
+                      await supabase.storage.from("concept-images").remove([uploadedImagePath]);
+                      uploadedImagePath = null;
+                      throw new Error(`Application could not be submitted: ${error.message}`);
                     }
 
                     setApplications((previous) => [
@@ -1168,9 +1620,12 @@ function App() {
 
                     setAccountMessage("");
                     setSubmitted(true);
-                  };
-
-                  submitApplication();
+                    setConceptImage(null);
+                  } catch (error) {
+                    setAccountMessage(error?.message || "The application could not be submitted.");
+                  } finally {
+                    setApplicationSubmitting(false);
+                  }
                 }}
               >
                 <label style={labelStyle}>
@@ -1240,6 +1695,60 @@ function App() {
                     required
                   />
                 </label>
+
+                <label style={labelStyle}>
+                  UPLOAD YOUR PROJECT'S MEME IMAGE
+                  <input
+                    style={{
+                      ...inputStyle,
+                      padding: "12px",
+                      cursor: "pointer",
+                    }}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    required
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] || null;
+                      if (!file) {
+                        setConceptImage(null);
+                        return;
+                      }
+
+                      const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+                      if (!allowedTypes.includes(file.type)) {
+                        setConceptImage(null);
+                        event.target.value = "";
+                        setAccountMessage("Use a PNG, JPG, WEBP or GIF image.");
+                        return;
+                      }
+
+                      if (file.size > 5 * 1024 * 1024) {
+                        setConceptImage(null);
+                        event.target.value = "";
+                        setAccountMessage("The image must be 5 MB or smaller.");
+                        return;
+                      }
+
+                      setAccountMessage("");
+                      setConceptImage(file);
+                    }}
+                  />
+                  <span style={{ display: "block", color: "#A98BB7", fontSize: "12px", marginTop: "8px", fontWeight: "normal", letterSpacing: 0 }}>
+                    Required for initial review. PNG, JPG, WEBP or GIF · Maximum 5 MB.
+                  </span>
+                </label>
+
+                {conceptImagePreview && (
+                  <div style={{ marginTop: "18px", padding: "15px", background: "#160020", border: "1px solid #70418A", borderRadius: "10px" }}>
+                    <p style={{ color: "#DDAAFF", fontWeight: "bold", marginBottom: "10px" }}>IMAGE PREVIEW</p>
+                    <img
+                      src={conceptImagePreview}
+                      alt="Preview of the uploaded project meme"
+                      style={{ display: "block", width: "100%", maxHeight: "320px", objectFit: "contain", borderRadius: "8px" }}
+                    />
+                    <p style={{ color: "#C9ACD8", fontSize: "12px", marginTop: "10px", overflowWrap: "anywhere" }}>{conceptImage?.name}</p>
+                  </div>
+                )}
 
                 <div
                   style={{
@@ -1318,9 +1827,10 @@ function App() {
 
                 <button
                   type="submit"
-                  style={primaryButtonStyle}
+                  style={{ ...primaryButtonStyle, opacity: applicationSubmitting ? 0.65 : 1 }}
+                  disabled={applicationSubmitting}
                 >
-                  SUBMIT APPLICATION
+                  {applicationSubmitting ? "UPLOADING IMAGE & SUBMITTING..." : "SUBMIT APPLICATION"}
                 </button>
               </form>
             )}
@@ -1438,6 +1948,17 @@ function App() {
                 Category: {application.category}
               </p>
 
+              {application.conceptImagePath && (
+                <div style={{ marginTop: "20px" }}>
+                  <p style={{ color: "#DDAAFF", fontWeight: "bold", marginBottom: "10px" }}>SUBMITTED PROJECT IMAGE</p>
+                  <img
+                    src={getConceptImageUrl(application.conceptImagePath)}
+                    alt={`${application.projectName} concept`}
+                    style={{ width: "100%", maxWidth: "520px", maxHeight: "360px", objectFit: "contain", display: "block", borderRadius: "10px", border: "1px solid #70418A", background: "#160020" }}
+                  />
+                </div>
+              )}
+
               <div
                 style={{
                   marginTop: "22px",
@@ -1482,38 +2003,48 @@ function App() {
                     : application.status === "Rejected"
                       ? "This concept was not approved."
                       : application.status === "Platform fee required"
-                        ? "Your token details have been submitted. The platform fee stage is next."
+                        ? "Your concept has passed review. Complete the Devnet platform-fee test transfer before token details are unlocked."
                         : application.status === "Payment submitted"
                           ? "Your platform fee submission is waiting for admin confirmation."
                           : application.status === "Token details submitted"
-                            ? "Your platform fee has been confirmed. Your token details are waiting for admin review."
+                            ? "Your token identity is waiting for admin review. Once approved, you can create the SPL token on Devnet."
                             : application.status === "Token approved"
-                              ? "Your token details have been approved. You can now configure token creation settings."
+                              ? "Your token identity has been approved. Continue to submit your on-chain token and liquidity proof."
                               : application.status === "Token rejected"
                                 ? "Your submitted token details were not approved."
                                 : application.status ===
                                     "Token creation submitted"
-                                  ? "Your proposed token settings are waiting for admin review."
+                                  ? "Your token mint and liquidity pool details are waiting for admin verification."
                                   : application.status ===
                                       "Token creation approved"
-                                    ? "Your token creation settings have been approved. The next stage is launch preparation."
+                                    ? "Your submitted token and pool details have passed FORJAR admin review."
                                     : application.status ===
                                         "Token creation rejected"
-                                      ? "Your token creation settings were not approved. Review the decision with FORJAR admin."
-                                      : "Your concept has been approved. You can now submit token details."}
+                                      ? "Your on-chain submission needs correction. Review the admin feedback and submit the corrected token and pool details again."
+                                      : application.status === "Approved" && application.paymentStatus === "Confirmed"
+                          ? "Your platform-fee transfer has been verified. You can now submit token details."
+                          : application.status === "Approved"
+                            ? "Your concept was previously approved. Complete the Devnet test transfer before token details unlock."
+                            : "Your concept is being processed."}
                 </p>
               </div>
 
-              {application.status === "Approved" && (
-                <button
-                  style={primaryButtonStyle}
-                  onClick={() => setCurrentPage("tokenSubmit")}
-                >
-                  CONTINUE TO TOKEN DETAILS
-                </button>
+              {application.paymentStatus === "Confirmed" &&
+                ["Approved", "Token rejected"].includes(application.status) && (
+                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>
+                    {application.status === "Token rejected" ? "RESUBMIT TOKEN IDENTITY" : "SUBMIT TOKEN IDENTITY"}
+                  </button>
               )}
 
-              {application.status === "Platform fee required" && (
+              {application.paymentStatus === "Confirmed" &&
+                ["Token mint created", "Token creation rejected"].includes(application.status) && (
+                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>
+                    {application.status === "Token creation rejected" ? "RESUBMIT LIQUIDITY POOL PROOF" : "SUBMIT LIQUIDITY POOL PROOF"}
+                  </button>
+              )}
+
+              {(application.status === "Platform fee required" ||
+                (application.status === "Approved" && application.paymentStatus !== "Confirmed")) && (
                 <button
                   style={primaryButtonStyle}
                   onClick={() => setCurrentPage("payment")}
@@ -1543,8 +2074,7 @@ function App() {
                       marginTop: "10px",
                     }}
                   >
-                    Your simulated platform fee submission is waiting
-                    for FORJAR admin to confirm it.
+                    Your Devnet transfer is awaiting on-chain verification by FORJAR admin.
                   </p>
                 </div>
               )}
@@ -1570,7 +2100,7 @@ function App() {
                       lineHeight: "1.7",
                     }}
                   >
-                    Your platform fee has been confirmed in this demo.
+                    Your Devnet test transfer has been verified on-chain.
                   </p>
                 </div>
               )}
@@ -1588,6 +2118,14 @@ function App() {
                   <h3 style={{ color: "#DDAAFF" }}>
                     YOUR SUBMITTED TOKEN DETAILS
                   </h3>
+
+                  {application.tokenDetails.logoPath && (
+                    <img
+                      src={getConceptImageUrl(application.tokenDetails.logoPath)}
+                      alt={`${application.tokenDetails.name} token logo`}
+                      style={{ width: "130px", height: "130px", objectFit: "contain", display: "block", margin: "18px auto", borderRadius: "14px", background: "#160020", padding: "8px" }}
+                    />
+                  )}
 
                   <p
                     style={{
@@ -1628,44 +2166,27 @@ function App() {
                       marginTop: "8px",
                     }}
                   >
-                    LOCAL DEMO ONLY — NO TOKEN HAS BEEN CREATED.
+                    ON-CHAIN TOKEN DETAILS SUBMITTED — ADMIN REVIEW REQUIRED.
                   </p>
                 </div>
               )}
 
               {application.status === "Token approved" && (
-                <div
-                  style={{
-                    marginTop: "22px",
-                    padding: "20px",
-                    borderRadius: "10px",
-                    background: "#21002F",
-                    border: "1px solid #A85BD0",
-                  }}
-                >
-                  <h3 style={{ color: "#75E0AE" }}>
-                    NEXT STAGE: TOKEN CREATION
-                  </h3>
+                <div style={{ marginTop: "22px", padding: "20px", borderRadius: "10px", background: "#21002F", border: "1px solid #A85BD0" }}>
+                  <h3 style={{ color: "#75E0AE" }}>TOKEN IDENTITY ACCEPTED</h3>
+                  <p style={{ color: "#C9ACD8", lineHeight: "1.7", marginTop: "10px" }}>Your token details are approved. Create the SPL token on Solana Devnet with your connected Phantom wallet. Phantom will ask you to approve the transaction.</p>
+                  <button style={primaryButtonStyle} onClick={() => { setTokenMintMessage(""); setCurrentPage("tokenCreate"); }}>CREATE TOKEN ON DEVNET</button>
+                </div>
+              )}
 
-                  <p
-                    style={{
-                      color: "#C9ACD8",
-                      lineHeight: "1.7",
-                      marginTop: "10px",
-                    }}
-                  >
-                    Your token identity has been accepted. You can now
-                    set the proposed supply, decimals and allocation
-                    settings. Liquidity will be handled later during
-                    launch preparation.
-                  </p>
-
-                  <button
-                    style={primaryButtonStyle}
-                    onClick={() => setCurrentPage("tokenCreate")}
-                  >
-                    CONTINUE TO TOKEN CREATION
-                  </button>
+              {application.status === "Token mint created" && application.tokenDetails?.mintAddress && (
+                <div style={{ marginTop: "22px", padding: "20px", borderRadius: "10px", background: "#10291F", border: "1px solid #43C98B" }}>
+                  <h3 style={{ color: "#75E0AE" }}>DEVNET TOKEN CREATED</h3>
+                  <p style={{ color: "#C9ACD8", marginTop: "10px", lineHeight: "1.7", overflowWrap: "anywhere" }}>Mint address: {application.tokenDetails.mintAddress}</p>
+                  <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", overflowWrap: "anywhere" }}>Creation transaction: {application.tokenDetails.mintTransaction}</p>
+                  <a href={`https://explorer.solana.com/address/${application.tokenDetails.mintAddress}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF", display: "inline-block", marginTop: "12px" }}>View token on Solana Explorer</a>
+                  <p style={{ color: "#C9ACD8", marginTop: "14px", lineHeight: "1.7" }}>Next stage: create and fund a separate liquidity pool. The mint alone is not a tradable market.</p>
+                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>SUBMIT LIQUIDITY POOL PROOF</button>
                 </div>
               )}
 
@@ -1817,863 +2338,333 @@ function App() {
     );
   }
 
-  // TOKEN DETAILS SUBMISSION
-  if (currentPage === "tokenSubmit") {
-    const application = getDeveloperApplication();
-
-    if (!application || application.status !== "Approved") {
-      return (
-        <main style={pageStyle}>
-          <section
-            style={{
-              ...panelStyle,
-              maxWidth: "650px",
-              margin: "60px auto",
-              textAlign: "center",
-            }}
-          >
-            <h2 style={{ color: "#DDAAFF" }}>
-              ACCESS NOT AVAILABLE
-            </h2>
-
-            <p
-              style={{
-                color: "#C9ACD8",
-                marginTop: "12px",
-                lineHeight: "1.7",
-              }}
-            >
-              Token details are available only after your concept has
-              been approved.
-            </p>
-
-            <button
-              style={primaryButtonStyle}
-              onClick={() => setCurrentPage("developerRoom")}
-            >
-              RETURN TO LAUNCH ROOM
-            </button>
-          </section>
-        </main>
-      );
-    }
-
-    return (
-      <main style={pageStyle}>
-        <div style={{ maxWidth: "750px", margin: "0 auto" }}>
-          <button
-            style={backButtonStyle}
-            onClick={() => setCurrentPage("developerRoom")}
-          >
-            ← BACK TO LAUNCH ROOM
-          </button>
-
-          <header style={headingStyle}>
-            <img
-              src="/images/forjar.png"
-              alt="FORJAR"
-              style={logoStyle}
-            />
-
-            <h1
-              style={{
-                fontSize: "clamp(30px, 6vw, 50px)",
-                letterSpacing: "3px",
-                fontWeight: "900",
-              }}
-            >
-              TOKEN DETAILS
-            </h1>
-
-            <p
-              style={{
-                color: "#DDB5F0",
-                marginTop: "15px",
-                lineHeight: "1.7",
-              }}
-            >
-              Your concept has been approved. Submit the proposed token
-              identity for review.
-            </p>
-          </header>
-
-          <section style={panelStyle}>
-            <p
-              style={{
-                color: "#C9ACD8",
-                lineHeight: "1.7",
-              }}
-            >
-              Approved project: <strong>{application.projectName}</strong>
-            </p>
-
-            <form
-              onSubmit={async (event) => {
-                event.preventDefault();
-
-                const details = {
-                  name: tokenName.trim(),
-                  symbol: tokenSymbol.trim().toUpperCase(),
-                  description: tokenDescription.trim(),
-                  developerEmail: developerAccount?.email,
-                  submittedAt: new Date().toLocaleString(),
-                };
-
-                const saved = await updateApplication(
-                  application.id,
-                  {
-                    tokenDetails: details,
-                    status: "Platform fee required",
-                    paymentStatus: "Not started",
-                  }
-                );
-
-                if (!saved) return;
-
-                setTokenName("");
-                setTokenSymbol("");
-                setTokenDescription("");
-                setCurrentPage("developerRoom");
-              }}
-            >
-              <label style={labelStyle}>
-                TOKEN NAME
-                <input
-                  style={inputStyle}
-                  type="text"
-                  placeholder="Proposed token name"
-                  value={tokenName}
-                  onChange={(event) =>
-                    setTokenName(event.target.value)
-                  }
-                  maxLength={40}
-                  required
-                />
-              </label>
-
-              <label style={labelStyle}>
-                TOKEN SYMBOL
-                <input
-                  style={inputStyle}
-                  type="text"
-                  placeholder="e.g. FORJ"
-                  value={tokenSymbol}
-                  onChange={(event) =>
-                    setTokenSymbol(
-                      event.target.value
-                        .replace(/[^a-zA-Z0-9]/g, "")
-                        .slice(0, 10)
-                    )
-                  }
-                  maxLength={10}
-                  required
-                />
-              </label>
-
-              <label style={labelStyle}>
-                TOKEN DESCRIPTION
-                <textarea
-                  style={{
-                    ...inputStyle,
-                    minHeight: "140px",
-                    resize: "vertical",
-                  }}
-                  placeholder="Describe the token identity and how it connects to your approved concept."
-                  value={tokenDescription}
-                  onChange={(event) =>
-                    setTokenDescription(event.target.value)
-                  }
-                  maxLength={500}
-                  required
-                />
-              </label>
-
-              <div
-                style={{
-                  marginTop: "25px",
-                  padding: "16px",
-                  borderRadius: "10px",
-                  background: "#21002F",
-                  border: "1px solid #70418A",
-                }}
-              >
-                <p
-                  style={{
-                    color: "#DDAAFF",
-                    fontWeight: "bold",
-                  }}
-                >
-                  NEXT STEP: PLATFORM FEE
-                </p>
-
-                <p
-                  style={{
-                    color: "#C9ACD8",
-                    lineHeight: "1.7",
-                    marginTop: "8px",
-                    fontSize: "14px",
-                  }}
-                >
-                  After submitting your token details, the platform fee
-                  stage will appear. Token details will only enter admin
-                  review after the platform fee has been confirmed.
-                  Liquidity is a separate later stage.
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                style={primaryButtonStyle}
-              >
-                SUBMIT TOKEN DETAILS
-              </button>
-            </form>
-          </section>
-        </div>
-      </main>
-    );
-  }
-
-  // TOKEN CREATION SETTINGS
+  // DEVNET SPL TOKEN CREATION — developer wallet signs through Phantom.
   if (currentPage === "tokenCreate") {
     const application = getDeveloperApplication();
+    const canCreate = application && application.paymentStatus === "Confirmed" && application.status === "Token approved" && application.tokenDetails;
 
-    if (!application || application.status !== "Token approved") {
+
+const handleCreateDevnetToken = async () => {
+  if (!canCreate) return;
+
+  setTokenMintLoading(true);
+  setTokenMintMessage("");
+
+  try {
+    const wallet = await connectWallet();
+    setConnectedWallet(wallet);
+
+    const result = await createDevnetToken({
+      expectedOwner: wallet.publicKey,
+      supply: tokenSupply,
+      decimals: Number(tokenDecimals),
+    });
+
+    const savedDetails = {
+      ...(application.tokenDetails || {}),
+      developerWalletAddress: result.developerWalletAddress,
+      mintAddress: result.mintAddress,
+      mintTransaction: result.signature,
+      tokenAccountAddress: result.tokenAccountAddress,
+      totalSupply: result.totalSupply,
+      decimals: result.decimals,
+      network: "Devnet",
+      mintCreatedAt: new Date().toISOString(),
+    };
+
+    const saved = await updateApplication(application.id, {
+      tokenDetails: savedDetails,
+      status: "Token mint created",
+    });
+
+    if (!saved) {
+      setTokenMintMessage(
+        `The token was created on Devnet, but FORJAR could not save its details. Keep this mint address and transaction signature safe. Mint: ${result.mintAddress} | Signature: ${result.signature}`
+      );
+      return;
+    }
+
+    setTokenMintMessage(
+      "Token created and its details saved to your FORJAR application."
+    );
+  } catch (error) {
+    setTokenMintMessage(
+      error?.message || "Token creation failed. No successful creation was confirmed."
+    );
+  } finally {
+    setTokenMintLoading(false);
+  }
+};
+
+    if (!canCreate) {
       return (
         <main style={pageStyle}>
-          <section
-            style={{
-              ...panelStyle,
-              maxWidth: "650px",
-              margin: "60px auto",
-              textAlign: "center",
-            }}
-          >
-            <h2 style={{ color: "#DDAAFF" }}>
-              ACCESS NOT AVAILABLE
-            </h2>
-
-            <p
-              style={{
-                color: "#C9ACD8",
-                marginTop: "12px",
-                lineHeight: "1.7",
-              }}
-            >
-              Token creation settings are available only after your
-              token details have been approved.
-            </p>
-
-            <button
-              style={primaryButtonStyle}
-              onClick={() => setCurrentPage("developerRoom")}
-            >
-              RETURN TO LAUNCH ROOM
-            </button>
+          <section style={{ ...panelStyle, maxWidth: "650px", margin: "60px auto", textAlign: "center" }}>
+            <h2 style={{ color: "#DDAAFF" }}>TOKEN CREATION NOT AVAILABLE</h2>
+            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>This step unlocks only after your platform fee is confirmed and an admin approves your token details.</p>
+            <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
           </section>
         </main>
       );
     }
 
-    const totalAllocation =
-      Number(communityAllocation) + Number(liquidityAllocation);
-
     return (
       <main style={pageStyle}>
-        <div style={{ maxWidth: "750px", margin: "0 auto" }}>
-          <button
-            style={backButtonStyle}
-            onClick={() => setCurrentPage("developerRoom")}
-          >
-            ← BACK TO LAUNCH ROOM
-          </button>
-
+        <div style={{ maxWidth: "760px", margin: "0 auto" }}>
+          <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>← BACK TO LAUNCH ROOM</button>
           <header style={headingStyle}>
-            <img
-              src="/images/forjar.png"
-              alt="FORJAR"
-              style={logoStyle}
-            />
-
-            <h1
-              style={{
-                fontSize: "clamp(30px, 6vw, 50px)",
-                letterSpacing: "3px",
-                fontWeight: "900",
-              }}
-            >
-              TOKEN CREATION
-            </h1>
-
-            <p
-              style={{
-                color: "#DDB5F0",
-                marginTop: "15px",
-                lineHeight: "1.7",
-              }}
-            >
-              Configure the proposed token structure for admin review.
-            </p>
+            <h1 style={{ fontSize: "clamp(30px, 6vw, 48px)", letterSpacing: "3px", fontWeight: "900" }}>CREATE YOUR TOKEN</h1>
+            <p style={{ color: "#DDB5F0", marginTop: "14px", lineHeight: "1.7" }}>Create the approved SPL token directly on Solana Devnet. Your connected Phantom wallet is the payer and mint authority.</p>
           </header>
-
           <section style={panelStyle}>
-            <p
-              style={{
-                color: "#BDA3CB",
-                fontSize: "12px",
-                letterSpacing: "1px",
-              }}
-            >
-              APPROVED TOKEN
-            </p>
-
-            <h2
-              style={{
-                color: "#E7C9F5",
-                fontSize: "27px",
-                marginTop: "8px",
-              }}
-            >
-              {application.tokenDetails.name} (
-              {application.tokenDetails.symbol})
-            </h2>
-
-            <p
-              style={{
-                color: "#C9ACD8",
-                lineHeight: "1.7",
-                marginTop: "10px",
-              }}
-            >
-              {application.tokenDetails.description}
-            </p>
-
-            <form
-              onSubmit={async (event) => {
-                event.preventDefault();
-
-                const settings = {
-                  supply: tokenSupply,
-                  decimals: tokenDecimals,
-                  community: communityAllocation,
-                  liquidity: liquidityAllocation,
-                  submittedAt: new Date().toLocaleString(),
-                };
-
-                const saved = await updateApplication(
-                  application.id,
-                  {
-                    tokenCreation: settings,
-                    status: "Token creation submitted",
-                  }
-                );
-
-                if (saved) {
-                  setCurrentPage("developerRoom");
-                }
-              }}
-            >
-              <label style={labelStyle}>
-                TOTAL TOKEN SUPPLY
-                <input
-                  style={inputStyle}
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={tokenSupply}
-                  onChange={(event) =>
-                    setTokenSupply(event.target.value)
-                  }
-                  required
-                />
-              </label>
-
-              <p
-                style={{
-                  color: "#A98BB7",
-                  fontSize: "13px",
-                  marginTop: "8px",
-                }}
-              >
-                The total number of tokens proposed for this project.
-              </p>
-
-              <label style={labelStyle}>
-                DECIMAL PLACES
-                <select
-                  style={inputStyle}
-                  value={tokenDecimals}
-                  onChange={(event) =>
-                    setTokenDecimals(event.target.value)
-                  }
-                >
-                  <option value="0">0 decimals</option>
-                  <option value="2">2 decimals</option>
-                  <option value="6">6 decimals</option>
-                  <option value="9">9 decimals</option>
-                </select>
-              </label>
-
-              <p
-                style={{
-                  color: "#A98BB7",
-                  fontSize: "13px",
-                  marginTop: "8px",
-                }}
-              >
-                Decimals determine how finely a token can be divided.
-              </p>
-
-              <label style={labelStyle}>
-                COMMUNITY ALLOCATION (%)
-                <input
-                  style={inputStyle}
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={communityAllocation}
-                  onChange={(event) =>
-                    setCommunityAllocation(event.target.value)
-                  }
-                  required
-                />
-              </label>
-
-              <label style={labelStyle}>
-                LIQUIDITY ALLOCATION (%)
-                <input
-                  style={inputStyle}
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={liquidityAllocation}
-                  onChange={(event) =>
-                    setLiquidityAllocation(event.target.value)
-                  }
-                  required
-                />
-              </label>
-
-              <div
-                style={{
-                  marginTop: "25px",
-                  padding: "20px",
-                  borderRadius: "10px",
-                  background: "#21002F",
-                  border: "1px solid #70418A",
-                }}
-              >
-                <h3 style={{ color: "#DDAAFF" }}>
-                  ALLOCATION SUMMARY
-                </h3>
-
-                <p
-                  style={{
-                    color: "#E7C9F5",
-                    marginTop: "12px",
-                  }}
-                >
-                  Community: {communityAllocation || 0}%
-                </p>
-
-                <p
-                  style={{
-                    color: "#E7C9F5",
-                    marginTop: "8px",
-                  }}
-                >
-                  Liquidity: {liquidityAllocation || 0}%
-                </p>
-
-                <div
-                  style={{
-                    height: "10px",
-                    background: "#160020",
-                    borderRadius: "10px",
-                    overflow: "hidden",
-                    marginTop: "15px",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${Math.min(totalAllocation, 100)}%`,
-                      height: "100%",
-                      background:
-                        "linear-gradient(90deg, #7900B0, #B34DE0)",
-                    }}
-                  />
-                </div>
-
-                <h2
-                  style={{
-                    color:
-                      totalAllocation === 100
-                        ? "#75E0AE"
-                        : "#FFB4C2",
-                    marginTop: "15px",
-                  }}
-                >
-                  TOTAL: {totalAllocation}%
-                </h2>
-
-                {totalAllocation !== 100 && (
-                  <p
-                    style={{
-                      color: "#FFB4C2",
-                      fontSize: "13px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    Your allocations must add up to exactly 100%.
-                  </p>
-                )}
+            <div style={{ padding: "16px", background: "#21002F", border: "1px solid #A85BD0", borderRadius: "10px" }}>
+              <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
+              <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>Devnet SOL and tokens have no monetary value. This step creates a token mint and initial supply; it does not create a liquidity pool or enable trading.</p>
+            </div>
+            <h2 style={{ color: "#E7C9F5", marginTop: "24px" }}>{application.tokenDetails.name} ({application.tokenDetails.symbol})</h2>
+            <p style={{ color: "#C9ACD8", marginTop: "8px" }}>{application.tokenDetails.description}</p>
+            <label style={labelStyle}>INITIAL TOKEN SUPPLY<input style={inputStyle} type="number" min="1" step="1" value={tokenSupply} onChange={(e) => setTokenSupply(e.target.value)} /></label>
+            <label style={labelStyle}>DECIMAL PLACES<input style={inputStyle} type="number" min="0" max="9" step="1" value={tokenDecimals} onChange={(e) => setTokenDecimals(e.target.value)} /></label>
+            <p style={{ color: "#A98BB7", marginTop: "12px", lineHeight: "1.6", fontSize: "13px" }}>The complete initial supply will be minted to the connected developer wallet. Name, symbol and logo are currently FORJAR application details; this first mint step does not attach Metaplex on-chain metadata.</p>
+            {tokenMintMessage && <p style={{ color: tokenMintMessage.startsWith("Token created") ? "#75E0AE" : "#FFB4C2", marginTop: "18px", lineHeight: "1.7", overflowWrap: "anywhere" }}>{tokenMintMessage}</p>}
+            {application.status === "Token mint created" && application.tokenDetails?.mintAddress ? (
+              <div style={{ marginTop: "18px", padding: "16px", background: "#10291F", border: "1px solid #43C98B", borderRadius: "10px" }}>
+                <strong style={{ color: "#75E0AE" }}>TOKEN MINT SAVED</strong>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>{application.tokenDetails.mintAddress}</p>
+                <button style={primaryButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
               </div>
-
-              <div
-                style={{
-                  marginTop: "22px",
-                  padding: "18px",
-                  borderRadius: "10px",
-                  background: "#160020",
-                  border: "1px solid #70418A",
-                }}
-              >
-                <h3 style={{ color: "#DDAAFF" }}>
-                  IMPORTANT: LIQUIDITY CONTRIBUTION COMES LATER
-                </h3>
-
-                <p
-                  style={{
-                    color: "#C9ACD8",
-                    lineHeight: "1.7",
-                    marginTop: "10px",
-                  }}
-                >
-                  These are proposed token allocation settings only.
-                  The separate liquidity contribution will be handled
-                  during launch preparation, after these settings are
-                  approved. This screen does not request or transfer
-                  funds.
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={
-                  totalAllocation !== 100 ||
-                  Number(tokenSupply) <= 0
-                }
-                style={{
-                  ...primaryButtonStyle,
-                  opacity:
-                    totalAllocation !== 100 ||
-                    Number(tokenSupply) <= 0
-                      ? 0.5
-                      : 1,
-                  cursor:
-                    totalAllocation !== 100 ||
-                    Number(tokenSupply) <= 0
-                      ? "not-allowed"
-                      : "pointer",
-                }}
-              >
-                SUBMIT TOKEN CREATION SETTINGS
-              </button>
-            </form>
-
-            <p
-              style={{
-                color: "#A98BB7",
-                fontSize: "12px",
-                lineHeight: "1.7",
-                marginTop: "20px",
-                textAlign: "center",
-              }}
-            >
-              LOCAL PROTOTYPE ONLY — THIS DOES NOT CREATE A BLOCKCHAIN
-              TOKEN.
-            </p>
+            ) : (
+              <button type="button" disabled={tokenMintLoading} style={{ ...primaryButtonStyle, opacity: tokenMintLoading ? 0.65 : 1 }} onClick={handleCreateDevnetToken}>{tokenMintLoading ? "WAITING FOR PHANTOM / CONFIRMING..." : "CREATE TOKEN WITH PHANTOM"}</button>
+            )}
           </section>
         </div>
       </main>
     );
   }
 
-  // PLATFORM FEE PAYMENT SCREEN
-  if (currentPage === "payment") {
+  // TOKEN IDENTITY SUBMISSION, THEN SEPARATE LIQUIDITY PROOF SUBMISSION
+  if (currentPage === "tokenSubmit") {
     const application = getDeveloperApplication();
+    const identityStage = application &&
+      application.paymentStatus === "Confirmed" &&
+      ["Approved", "Token rejected"].includes(application.status);
+    const liquidityStage = application &&
+      application.paymentStatus === "Confirmed" &&
+      ["Token mint created", "Token creation rejected"].includes(application.status) &&
+      Boolean(application.tokenDetails?.mintAddress && application.tokenDetails?.mintTransaction);
 
-    if (
-      !application ||
-      application.status !== "Platform fee required"
-    ) {
+    if (!identityStage && !liquidityStage) {
       return (
         <main style={pageStyle}>
-          <section
-            style={{
-              ...panelStyle,
-              maxWidth: "650px",
-              margin: "60px auto",
-              textAlign: "center",
-            }}
-          >
-            <h2 style={{ color: "#DDAAFF" }}>
-              PAYMENT STAGE UNAVAILABLE
-            </h2>
-
-            <p
-              style={{
-                color: "#C9ACD8",
-                marginTop: "12px",
-                lineHeight: "1.7",
-              }}
-            >
-              This stage becomes available after your concept is
-              approved and your token details have been submitted.
+          <section style={{ ...panelStyle, maxWidth: "650px", margin: "60px auto", textAlign: "center" }}>
+            <h2 style={{ color: "#DDAAFF" }}>THIS STEP IS NOT AVAILABLE</h2>
+            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
+              Submit your token identity first. After admin approval, create the token on Devnet. Then submit separate liquidity-pool proof.
             </p>
-
-            <button
-              style={primaryButtonStyle}
-              onClick={() => setCurrentPage("developerRoom")}
-            >
-              RETURN TO LAUNCH ROOM
-            </button>
+            <button style={primaryButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
           </section>
         </main>
       );
     }
 
+    const savedToken = application?.tokenDetails || {};
+    const handleIdentitySubmit = async (event) => {
+      event.preventDefault();
+      setAccountMessage("");
+      if (!tokenName.trim() || !tokenSymbol.trim() || !tokenDescription.trim()) {
+        setAccountMessage("Complete the token name, symbol and description.");
+        return;
+      }
+      if (!savedToken.logoPath && (!tokenLogo || !tokenLogo.type.startsWith("image/") || tokenLogo.size > 5 * 1024 * 1024)) {
+        setAccountMessage("Upload a valid token logo (PNG, JPG, WEBP or GIF, maximum 5 MB).");
+        return;
+      }
+
+      setTokenUploadLoading(true);
+      let uploadedLogoPath = null;
+      try {
+        let logoPath = savedToken.logoPath || null;
+        if (tokenLogo) {
+          const safeFileName = tokenLogo.name.toLowerCase().replace(/[^a-z0-9.-]/g, "-");
+          uploadedLogoPath = `${authUser.id}/token-logos/${Date.now()}-${safeFileName}`;
+          const { error: uploadError } = await supabase.storage
+            .from("concept-images")
+            .upload(uploadedLogoPath, tokenLogo, {
+              contentType: tokenLogo.type,
+              upsert: false,
+            });
+          if (uploadError) throw uploadError;
+          logoPath = uploadedLogoPath;
+        }
+
+        const details = {
+          ...savedToken,
+          name: tokenName.trim(),
+          symbol: tokenSymbol.trim().toUpperCase(),
+          description: tokenDescription.trim(),
+          logoPath,
+          developerEmail: developerAccount?.email,
+          network: "Devnet",
+          submittedAt: new Date().toLocaleString(),
+        };
+        const saved = await updateApplication(application.id, {
+          tokenDetails: details,
+          status: "Token details submitted",
+        });
+        if (!saved) {
+          if (uploadedLogoPath) await supabase.storage.from("concept-images").remove([uploadedLogoPath]);
+          return;
+        }
+        setTokenLogo(null);
+        setCurrentPage("developerRoom");
+      } catch (error) {
+        if (uploadedLogoPath) await supabase.storage.from("concept-images").remove([uploadedLogoPath]);
+        setAccountMessage(`Token identity submission failed: ${error.message || "Unknown error"}`);
+      } finally {
+        setTokenUploadLoading(false);
+      }
+    };
+
+    const handleLiquiditySubmit = async (event) => {
+      event.preventDefault();
+      setAccountMessage("");
+      const walletAddress = savedToken.developerWalletAddress || "";
+      const mint = savedToken.mintAddress || "";
+      const mintTx = savedToken.mintTransaction || "";
+      if (!walletAddress || !mint || !mintTx) {
+        setAccountMessage("The saved Devnet token mint proof is incomplete. Return to the Launch Room and check your token creation record.");
+        return;
+      }
+      if (!dexName.trim() || !poolAddress.trim() || !poolTransaction.trim() || !(Number(liquiditySolAmount) > 0) || !(Number(liquidityTokenAmount) > 0)) {
+        setAccountMessage("Complete the pool platform, pool address, funding signature and both positive liquidity amounts.");
+        return;
+      }
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(poolAddress.trim())) {
+        setAccountMessage("Check the pool address. It must be a valid Solana address format.");
+        return;
+      }
+      if (!/^[1-9A-HJ-NP-Za-km-z]{80,100}$/.test(poolTransaction.trim())) {
+        setAccountMessage("Enter the full Solana Devnet pool creation or funding transaction signature.");
+        return;
+      }
+
+      setTokenUploadLoading(true);
+      try {
+        const details = {
+          ...savedToken,
+          dexName: dexName.trim(),
+          poolAddress: poolAddress.trim(),
+          poolTransaction: poolTransaction.trim(),
+          liquiditySolAmount: liquiditySolAmount.trim(),
+          liquidityTokenAmount: liquidityTokenAmount.trim(),
+          liquiditySubmittedAt: new Date().toLocaleString(),
+          network: "Devnet",
+        };
+        const saved = await updateApplication(application.id, {
+          tokenDetails: details,
+          status: "Token creation submitted",
+        });
+        if (saved) {
+          setDexName("");
+          setPoolAddress("");
+          setPoolTransaction("");
+          setLiquiditySolAmount("");
+          setLiquidityTokenAmount("");
+          setCurrentPage("developerRoom");
+        }
+      } catch (error) {
+        setAccountMessage(`Liquidity proof submission failed: ${error.message || "Unknown error"}`);
+      } finally {
+        setTokenUploadLoading(false);
+      }
+    };
+
     return (
       <main style={pageStyle}>
-        <div style={{ maxWidth: "750px", margin: "0 auto" }}>
-          <button
-            style={backButtonStyle}
-            onClick={() => setCurrentPage("developerRoom")}
-          >
-            ← BACK TO LAUNCH ROOM
-          </button>
-
+        <div style={{ maxWidth: "780px", margin: "0 auto" }}>
+          <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>← BACK TO LAUNCH ROOM</button>
           <header style={headingStyle}>
-            <img
-              src="/images/forjar.png"
-              alt="FORJAR"
-              style={logoStyle}
-            />
-
-            <h1
-              style={{
-                fontSize: "clamp(30px, 6vw, 50px)",
-                letterSpacing: "3px",
-                fontWeight: "900",
-              }}
-            >
-              PLATFORM FEE
+            <img src="/images/forjar.png" alt="FORJAR" style={logoStyle} />
+            <h1 style={{ fontSize: "clamp(30px, 6vw, 50px)", letterSpacing: "3px", fontWeight: "900" }}>
+              {identityStage ? "TOKEN IDENTITY SUBMISSION" : "LIQUIDITY POOL PROOF"}
             </h1>
-
-            <p
-              style={{
-                color: "#DDB5F0",
-                marginTop: "15px",
-                lineHeight: "1.7",
-              }}
-            >
-              One step remains before your token details enter review.
+            <p style={{ color: "#DDB5F0", marginTop: "15px", lineHeight: "1.7" }}>
+              Approved project: <strong>{application.projectName}</strong>
             </p>
           </header>
 
           <section style={panelStyle}>
-            <p
-              style={{
-                color: "#BDA3CB",
-                fontSize: "12px",
-                letterSpacing: "1px",
-              }}
-            >
-              PROJECT
-            </p>
-
-            <h2
-              style={{
-                color: "#E7C9F5",
-                fontSize: "25px",
-                marginTop: "8px",
-              }}
-            >
-              {application.projectName}
-            </h2>
-
-            <div
-              style={{
-                marginTop: "25px",
-                padding: "24px",
-                borderRadius: "12px",
-                background: "#21002F",
-                border: "1px solid #A85BD0",
-              }}
-            >
-              <p
-                style={{
-                  color: "#DDAAFF",
-                  fontSize: "13px",
-                  fontWeight: "bold",
-                  letterSpacing: "2px",
-                }}
-              >
-                FORJAR PLATFORM FEE
-              </p>
-
-              <h2
-                style={{
-                  color: "white",
-                  fontSize: "clamp(35px, 8vw, 52px)",
-                  marginTop: "15px",
-                }}
-              >
-                $1,000
-              </h2>
-
-              <p
-                style={{
-                  color: "#C9ACD8",
-                  marginTop: "8px",
-                }}
-              >
-                SOL equivalent
-              </p>
-
-              <div
-                style={{
-                  height: "1px",
-                  background: "#70418A",
-                  margin: "22px 0",
-                }}
-              />
-
-              <p
-                style={{
-                  color: "#DDAAFF",
-                  fontWeight: "bold",
-                }}
-              >
-                PAYMENT PURPOSE
-              </p>
-
-              <p
-                style={{
-                  color: "#E7C9F5",
-                  marginTop: "8px",
-                  lineHeight: "1.7",
-                }}
-              >
-                Platform fee — designated for the FORJAR founder
-                wallet.
+            <div style={{ marginTop: "4px", padding: "16px", borderRadius: "10px", background: "#21002F", border: "1px solid #70418A" }}>
+              <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
+              <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>
+                Devnet SOL and tokens have no monetary value. FORJAR does not create your token or liquidity pool. Admin review checks the public on-chain information you submit; a form submission alone does not prove that liquidity exists.
               </p>
             </div>
 
-            <div
-              style={{
-                marginTop: "20px",
-                padding: "20px",
-                borderRadius: "10px",
-                background: "#160020",
-                border: "1px solid #70418A",
-              }}
-            >
-              <h3 style={{ color: "#DDAAFF" }}>
-                LIQUIDITY IS A SEPARATE STAGE
-              </h3>
+            {identityStage ? (
+              <form onSubmit={handleIdentitySubmit}>
+                <h3 style={{ color: "#DDAAFF", marginTop: "24px" }}>TOKEN IDENTITY</h3>
+                <label style={labelStyle}>TOKEN NAME
+                  <input style={inputStyle} value={tokenName || savedToken.name || ""} onChange={(e) => setTokenName(e.target.value)} maxLength={40} required placeholder="Token name" />
+                </label>
+                <label style={labelStyle}>TOKEN SYMBOL
+                  <input style={inputStyle} value={tokenSymbol || savedToken.symbol || ""} onChange={(e) => setTokenSymbol(e.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10))} maxLength={10} required placeholder="e.g. DORGE" />
+                </label>
+                <label style={labelStyle}>TOKEN LOGO
+                  <input style={inputStyle} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => setTokenLogo(e.target.files?.[0] || null)} />
+                </label>
+                {(tokenLogoPreview || savedToken.logoPath) && (
+                  <img
+                    src={tokenLogoPreview || getConceptImageUrl(savedToken.logoPath)}
+                    alt="Token logo preview"
+                    style={{ width: "130px", height: "130px", objectFit: "contain", display: "block", margin: "16px auto", borderRadius: "12px", background: "#160020" }}
+                  />
+                )}
+                <label style={labelStyle}>TOKEN DESCRIPTION
+                  <textarea style={{ ...inputStyle, minHeight: "110px", resize: "vertical" }} value={tokenDescription || savedToken.description || ""} onChange={(e) => setTokenDescription(e.target.value)} maxLength={500} required placeholder="Describe your token." />
+                </label>
+                <p style={{ color: "#A98BB7", fontSize: "13px", marginTop: "14px", lineHeight: "1.6" }}>
+                  Submit the token's name, symbol, logo and description for admin approval first. After approval, FORJAR will unlock the Devnet mint creation step.
+                </p>
+                {accountMessage && <p style={{ color: "#FFB4C2", marginTop: "18px", lineHeight: "1.7" }}>{accountMessage}</p>}
+                <button type="submit" disabled={tokenUploadLoading} style={{ ...primaryButtonStyle, opacity: tokenUploadLoading ? 0.65 : 1 }}>
+                  {tokenUploadLoading ? "UPLOADING & SUBMITTING..." : "SUBMIT TOKEN IDENTITY FOR ADMIN REVIEW"}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLiquiditySubmit}>
+                <h3 style={{ color: "#DDAAFF", marginTop: "24px" }}>APPROVED TOKEN & ON-CHAIN MINT</h3>
+                <p style={{ color: "#E7C9F5", marginTop: "12px" }}>Token: <strong>{savedToken.name} ({savedToken.symbol})</strong></p>
+                <p style={{ color: "#C9ACD8", marginTop: "10px", overflowWrap: "anywhere" }}>Developer wallet: {savedToken.developerWalletAddress}</p>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Mint address: {savedToken.mintAddress}</p>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Mint transaction: {savedToken.mintTransaction}</p>
+                <a href={`https://explorer.solana.com/address/${savedToken.mintAddress}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF", display: "inline-block", marginTop: "10px" }}>View mint on Solana Explorer</a>
 
-              <p
-                style={{
-                  color: "#C9ACD8",
-                  lineHeight: "1.8",
-                  marginTop: "10px",
-                }}
-              >
-                The platform fee shown here is separate from the
-                proposed liquidity contribution. Liquidity is handled
-                later, after token details are accepted, during token
-                creation and launch preparation.
-              </p>
-            </div>
-
-            <div
-              style={{
-                marginTop: "20px",
-                padding: "20px",
-                borderRadius: "10px",
-                background: "#160020",
-                border: "1px solid #70418A",
-              }}
-            >
-              <h3 style={{ color: "#DDAAFF" }}>
-                PAYMENT STATUS
-              </h3>
-
-              <p
-                style={{
-                  color: "#C9ACD8",
-                  marginTop: "8px",
-                  lineHeight: "1.7",
-                }}
-              >
-                {application.paymentStatus ===
-                "Awaiting admin confirmation"
-                  ? "Your simulated payment has been submitted and is awaiting admin confirmation."
-                  : "Your platform fee has not yet been submitted in this demo."}
-              </p>
-            </div>
-
-            {application.paymentStatus === "Not started" && (
-              <button
-                style={primaryButtonStyle}
-                onClick={async () => {
-                  const saved = await updateApplication(
-                    application.id,
-                    {
-                      paymentStatus: "Awaiting admin confirmation",
-                      paymentSubmittedAt: new Date().toISOString(),
-                      status: "Payment submitted",
-                    }
-                  );
-
-                  if (saved) {
-                    setCurrentPage("developerRoom");
-                  }
-                }}
-              >
-                SIMULATE PAYMENT SUBMISSION
-              </button>
+                <h3 style={{ color: "#DDAAFF", marginTop: "30px" }}>ON-CHAIN LIQUIDITY POOL PROOF</h3>
+                <label style={labelStyle}>DEX / POOL PLATFORM
+                  <input style={inputStyle} value={dexName} onChange={(e) => setDexName(e.target.value)} required placeholder="Name of the Devnet DEX / pool program" />
+                </label>
+                <label style={labelStyle}>POOL ADDRESS
+                  <input style={inputStyle} value={poolAddress} onChange={(e) => setPoolAddress(e.target.value.trim())} required placeholder="Actual liquidity pool address" />
+                </label>
+                <label style={labelStyle}>POOL CREATION / FUNDING TRANSACTION SIGNATURE
+                  <input style={inputStyle} value={poolTransaction} onChange={(e) => setPoolTransaction(e.target.value.trim())} required placeholder="Full Devnet transaction signature" />
+                </label>
+                <label style={labelStyle}>SOL CONTRIBUTED TO THE POOL
+                  <input style={inputStyle} type="number" min="0.000000001" step="any" value={liquiditySolAmount} onChange={(e) => setLiquiditySolAmount(e.target.value)} required placeholder="Amount of Devnet SOL" />
+                </label>
+                <label style={labelStyle}>TOKEN AMOUNT CONTRIBUTED TO THE POOL
+                  <input style={inputStyle} type="number" min="0.000000001" step="any" value={liquidityTokenAmount} onChange={(e) => setLiquidityTokenAmount(e.target.value)} required placeholder="Amount of your token" />
+                </label>
+                <p style={{ color: "#A98BB7", fontSize: "13px", marginTop: "10px", lineHeight: "1.6" }}>
+                  Create and fund the pool yourself on a Devnet-supported platform. The minimum liquidity target is a separate admin review requirement. Devnet values are test values only and do not represent USD value.
+                </p>
+                {accountMessage && <p style={{ color: "#FFB4C2", marginTop: "18px", lineHeight: "1.7" }}>{accountMessage}</p>}
+                <button type="submit" disabled={tokenUploadLoading} style={{ ...primaryButtonStyle, opacity: tokenUploadLoading ? 0.65 : 1 }}>
+                  {tokenUploadLoading ? "SAVING POOL PROOF..." : "SUBMIT LIQUIDITY PROOF FOR ADMIN REVIEW"}
+                </button>
+              </form>
             )}
-
-            {application.paymentStatus ===
-              "Awaiting admin confirmation" && (
-              <p
-                style={{
-                  color: "#DDAAFF",
-                  textAlign: "center",
-                  marginTop: "22px",
-                  lineHeight: "1.7",
-                }}
-              >
-                PAYMENT SUBMITTED — WAITING FOR FORJAR ADMIN
-              </p>
-            )}
-
-            <p
-              style={{
-                color: "#A98BB7",
-                fontSize: "12px",
-                lineHeight: "1.7",
-                marginTop: "20px",
-                textAlign: "center",
-              }}
-            >
-              LOCAL PROTOTYPE ONLY. THIS BUTTON DOES NOT SEND SOL OR
-              CONNECT TO A WALLET.
-            </p>
           </section>
         </div>
       </main>
@@ -2804,7 +2795,7 @@ function App() {
               ["PAYMENTS AWAITING REVIEW", pendingPayments],
               ["TOKENS AWAITING REVIEW", pendingTokens],
               [
-                "CREATION SETTINGS AWAITING REVIEW",
+                "ON-CHAIN LAUNCHES AWAITING REVIEW",
                 pendingCreations,
               ],
             ].map(([label, count]) => (
@@ -2843,6 +2834,10 @@ function App() {
               Supabase authentication and row-level security.
             </p>
           </section>
+
+          {paymentMessage && (
+            <p style={{ ...panelStyle, color: "#DDAAFF", lineHeight: "1.7" }}>{paymentMessage}</p>
+          )}
 
           {applications.length === 0 ? (
             <section
@@ -2974,6 +2969,17 @@ function App() {
                       background: "#160020",
                     }}
                   >
+                    {application.conceptImagePath && (
+                      <div style={{ marginBottom: "22px" }}>
+                        <p style={{ color: "#DDAAFF", fontWeight: "bold", marginBottom: "10px" }}>SUBMITTED MEME IMAGE</p>
+                        <img
+                          src={getConceptImageUrl(application.conceptImagePath)}
+                          alt={`${application.projectName} submitted concept`}
+                          style={{ width: "100%", maxWidth: "620px", maxHeight: "420px", objectFit: "contain", display: "block", borderRadius: "10px", border: "1px solid #70418A", background: "#100018" }}
+                        />
+                      </div>
+                    )}
+
                     <p
                       style={{
                         color: "#DDAAFF",
@@ -3044,7 +3050,7 @@ function App() {
                         onClick={() =>
                           updateApplicationStatus(
                             application.id,
-                            "Approved"
+                            "Platform fee required"
                           )
                         }
                       >
@@ -3098,7 +3104,7 @@ function App() {
                           marginTop: "12px",
                         }}
                       >
-                        $1,000
+                        {application.paymentAmountSol ?? PLATFORM_FEE_SOL} SOL
                       </h2>
 
                       <p
@@ -3107,7 +3113,7 @@ function App() {
                           marginTop: "6px",
                         }}
                       >
-                        SOL equivalent · Platform fee
+                        Devnet test transfer · no monetary value
                       </p>
 
                       <div
@@ -3133,7 +3139,7 @@ function App() {
                             marginTop: "6px",
                           }}
                         >
-                          Founder wallet — platform fee.
+                          FORJAR admin Devnet wallet.
                         </p>
 
                         <p
@@ -3143,7 +3149,7 @@ function App() {
                             marginTop: "12px",
                           }}
                         >
-                          SIMULATED SUBMISSION:{" "}
+                          PAYMENT SUBMITTED:{" "}
                           {application.paymentSubmittedAt}
                         </p>
                       </div>
@@ -3155,10 +3161,17 @@ function App() {
                           marginTop: "15px",
                         }}
                       >
-                        This is a local demo payment submission. No
-                        blockchain transaction or SOL transfer has
-                        taken place.
+                        A real Devnet transfer was submitted. Admin confirmation must re-check its signature, sender, recipient, amount and network on-chain.
                       </p>
+
+                      <div style={{ marginTop: "16px", padding: "14px", background: "#160020", borderRadius: "8px" }}>
+                        <p style={{ color: "#DDAAFF", fontWeight: "bold" }}>ON-CHAIN PAYMENT RECORD</p>
+                        <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere", fontSize: "13px" }}>Signature: {application.paymentTxSignature || "Missing"}</p>
+                        <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere", fontSize: "13px" }}>Sender: {application.paymentSenderWallet || "Missing"}</p>
+                        <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere", fontSize: "13px" }}>Recipient: {application.paymentRecipientWallet || "Missing"}</p>
+                        <p style={{ color: "#C9ACD8", marginTop: "8px", fontSize: "13px" }}>Network: {application.paymentNetwork || "Unknown"}</p>
+                        {application.paymentTxSignature && <a href={`https://explorer.solana.com/tx/${application.paymentTxSignature}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF", display: "inline-block", marginTop: "12px" }}>VIEW DEVNET TRANSACTION</a>}
+                      </div>
 
                       <div
                         style={{
@@ -3176,16 +3189,10 @@ function App() {
                             background:
                               "linear-gradient(90deg, #087A50, #22B879)",
                           }}
-                          onClick={() =>
-                            updateApplication(application.id, {
-                              paymentStatus: "Confirmed",
-                              paymentConfirmedAt:
-                                new Date().toLocaleString(),
-                              status: "Token details submitted",
-                            })
-                          }
+                          disabled={paymentVerificationLoading}
+                          onClick={() => handleConfirmPlatformFee(application)}
                         >
-                          CONFIRM PLATFORM FEE
+                          {paymentVerificationLoading ? "VERIFYING ON-CHAIN..." : "VERIFY & CONFIRM PAYMENT"}
                         </button>
 
                         <button
@@ -3234,7 +3241,7 @@ function App() {
                           marginTop: "8px",
                         }}
                       >
-                        Confirmed in demo:{" "}
+                        Verified on-chain:{" "}
                         {application.paymentConfirmedAt}
                       </p>
                     </div>
@@ -3260,6 +3267,14 @@ function App() {
                       >
                         SUBMITTED TOKEN DETAILS
                       </p>
+
+                      {application.tokenDetails.logoPath && (
+                        <img
+                          src={getConceptImageUrl(application.tokenDetails.logoPath)}
+                          alt={`${application.tokenDetails.name} token logo`}
+                          style={{ width: "130px", height: "130px", objectFit: "contain", display: "block", margin: "18px auto", borderRadius: "14px", background: "#160020", padding: "8px" }}
+                        />
+                      )}
 
                       <h2
                         style={{
@@ -3386,6 +3401,25 @@ function App() {
                           TOKEN DETAILS REJECTED
                         </p>
                       )}
+                    </div>
+                  )}
+
+                  {application.status === "Token creation submitted" && application.tokenDetails && (
+                    <div style={{ marginTop: "25px", padding: "22px", borderRadius: "12px", background: "#21002F", border: "1px solid #A85BD0" }}>
+                      <p style={{ color: "#DDAAFF", fontSize: "12px", fontWeight: "bold", letterSpacing: "1px" }}>ON-CHAIN TOKEN & LIQUIDITY REVIEW</p>
+                      <p style={{ color: "#E7C9F5", marginTop: "14px", overflowWrap: "anywhere" }}>Developer wallet: {application.tokenDetails.developerWalletAddress}</p>
+                      <p style={{ color: "#E7C9F5", marginTop: "10px", overflowWrap: "anywhere" }}>Token mint: {application.tokenDetails.mintAddress}</p>
+                      <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Mint transaction: <a href={`https://explorer.solana.com/tx/${application.tokenDetails.mintTransaction}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF" }}>{application.tokenDetails.mintTransaction}</a></p>
+                      <p style={{ color: "#E7C9F5", marginTop: "10px" }}>DEX / pool platform: {application.tokenDetails.dexName}</p>
+                      <p style={{ color: "#E7C9F5", marginTop: "8px", overflowWrap: "anywhere" }}>Pool address: {application.tokenDetails.poolAddress}</p>
+                      <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Pool transaction: <a href={`https://explorer.solana.com/tx/${application.tokenDetails.poolTransaction}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF" }}>{application.tokenDetails.poolTransaction}</a></p>
+                      <p style={{ color: "#C9ACD8", marginTop: "8px" }}>SOL liquidity claimed: {application.tokenDetails.liquiditySolAmount} Devnet SOL</p>
+                      <p style={{ color: "#C9ACD8", marginTop: "8px" }}>Token liquidity claimed: {application.tokenDetails.liquidityTokenAmount}</p>
+                      <p style={{ color: "#FFCF8A", marginTop: "14px", lineHeight: "1.7", fontSize: "13px" }}>MANUAL CHECK REQUIRED: open both signatures on Solana Explorer with the Devnet cluster selected. Confirm the mint, pool, token pair and deposited amounts before approving. Form submission is not automatic on-chain verification.</p>
+                      <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "18px" }}>
+                        <button style={{ ...primaryButtonStyle, flex: "1 1 180px", marginTop: 0, background: "linear-gradient(90deg, #087A50, #22B879)" }} onClick={() => updateApplicationStatus(application.id, "Token creation approved")}>VERIFY & APPROVE LAUNCH</button>
+                        <button style={{ ...backButtonStyle, flex: "1 1 180px", borderColor: "#D96A86", color: "#FFB4C2" }} onClick={() => updateApplicationStatus(application.id, "Token creation rejected")}>REJECT / REQUEST CORRECTION</button>
+                      </div>
                     </div>
                   )}
 
