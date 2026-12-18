@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "./supabase";
+import { supabase, uploadTokenMetadata } from "./supabase";
 import {
   connectWallet,
   disconnectWallet,
@@ -8,7 +8,12 @@ import {
   PLATFORM_FEE_SOL,
   PLATFORM_FEE_RECIPIENT,
   createDevnetToken,
+  inspectExistingMeteoraDevnetPool,
 } from "./wallet";
+import {
+  createTokenMetadataOnDevnet,
+  inspectTokenMetadataOnDevnet,
+} from "./tokenMetadata";
 import "./App.css";
 
 function App() {
@@ -52,6 +57,126 @@ function App() {
       setWalletMessage(error?.message || "Could not disconnect the wallet.");
     } finally {
       setWalletLoading(false);
+    }
+  };
+
+  // Read-only audit of the already-created Damn (DMN) Devnet token and pool.
+  // This only reads chain state; it does not submit or sign a transaction.
+  const handleAdminAuditExistingDamn = async () => {
+    setAdminAuditLoading(true);
+    setAdminAuditMessage("");
+    setAdminAuditResult(null);
+
+    try {
+      const wallet = await connectWallet();
+      setConnectedWallet(wallet);
+
+      const result = await inspectExistingMeteoraDevnetPool({
+        expectedOwner: "2s1zUwNiuwukDEDt6pu7xJE7ArXEqzxXe6yR99jKKPM4",
+        tokenMint: "5R7Kk9it8E9SDqmyWt3mueBVrPdmku4rSKFaKsu3HPFG",
+        poolAddress: "A8y7nYjtgMbVLrBAu6Lumkprr3nLqsoKKHtK1xCLC3Zg",
+      });
+
+      setAdminAuditResult(result);
+      setAdminAuditMessage(
+        "Read-only Devnet audit completed. No token, pool, liquidity or wallet transaction was changed."
+      );
+    } catch (error) {
+      setAdminAuditMessage(
+        error?.message || "Could not inspect the existing Damn Devnet token and pool."
+      );
+    } finally {
+      setAdminAuditLoading(false);
+    }
+  };
+
+  // EXISTING DMN METAPLEX METADATA — Devnet only.
+  // Inspection is read-only. Metadata JSON upload and on-chain creation are
+  // separate actions so the wallet transaction is never triggered implicitly.
+  const handleInspectDamnMetadata = async () => {
+    setDamnMetadataLoading(true);
+    setDamnMetadataMessage("");
+    setDamnMetadataResult(null);
+
+    try {
+      const result = await inspectTokenMetadataOnDevnet(
+        "5R7Kk9it8E9SDqmyWt3mueBVrPdmku4rSKFaKsu3HPFG"
+      );
+      setDamnMetadataResult(result);
+      setDamnMetadataMessage(
+        result.exists
+          ? "A Metaplex metadata account already exists. No transaction was sent."
+          : "No Metaplex metadata account exists yet. Inspection was read-only."
+      );
+    } catch (error) {
+      setDamnMetadataMessage(
+        error?.message || "Could not inspect DMN metadata."
+      );
+    } finally {
+      setDamnMetadataLoading(false);
+    }
+  };
+
+  const handleUploadDamnMetadataJson = async () => {
+    setDamnMetadataUploadLoading(true);
+    setDamnMetadataMessage("");
+
+    try {
+      const uploaded = await uploadTokenMetadata({
+        applicationId: "0cbde717-7e91-4271-8b7c-f50224668bd2",
+        tokenName: "Damn",
+        tokenSymbol: "DMN",
+        description: "damn you bro",
+        logoUrl: "https://sxpyswtbzgivccmjcgjo.supabase.co/storage/v1/object/public/concept-images/0cbde717-7e91-4271-8b7c-f50224668bd2/token-logos/1797608537547-screenshot-20261212-085320.png",
+      });
+
+      if (!uploaded?.metadataUri) {
+        throw new Error("Metadata JSON upload did not return a metadata URI.");
+      }
+
+      setDamnMetadataUri(uploaded.metadataUri);
+      setDamnMetadataMessage(
+        "Metadata JSON uploaded to Supabase. No blockchain transaction has been sent."
+      );
+    } catch (error) {
+      setDamnMetadataMessage(
+        error?.message || "Could not upload the DMN metadata JSON."
+      );
+    } finally {
+      setDamnMetadataUploadLoading(false);
+    }
+  };
+
+  const handleCreateDamnMetadata = async () => {
+    if (!damnMetadataUri) {
+      setDamnMetadataMessage("Upload the metadata JSON first.");
+      return;
+    }
+
+    setDamnMetadataCreateLoading(true);
+    setDamnMetadataMessage("");
+
+    try {
+      const result = await createTokenMetadataOnDevnet({
+        expectedOwner: "2s1zUwNiuwukDEDt6pu7xJE7ArXEqzxXe6yR99jKKPM4",
+        tokenMint: "5R7Kk9it8E9SDqmyWt3mueBVrPdmku4rSKFaKsu3HPFG",
+        name: "Damn",
+        symbol: "DMN",
+        metadataUri: damnMetadataUri,
+      });
+
+      setDamnMetadataResult(result);
+      setDamnMetadataMessage(
+        result.alreadyExists
+          ? "Metadata already exists. No transaction was sent."
+          : "Devnet metadata transaction confirmed and metadata account verified."
+      );
+    } catch (error) {
+      setDamnMetadataMessage(
+        error?.message || "Could not create DMN metadata on Devnet."
+      );
+    } finally {
+      setDamnMetadataCreateLoading(false);
     }
   };
 
@@ -107,8 +232,22 @@ function App() {
   const [dexName, setDexName] = useState("");
   const [poolAddress, setPoolAddress] = useState("");
   const [poolTransaction, setPoolTransaction] = useState("");
-  const [liquiditySolAmount, setLiquiditySolAmount] = useState("");
+  const [liquiditySolAmount, setLiquiditySolAmount] = useState("1");
   const [liquidityTokenAmount, setLiquidityTokenAmount] = useState("");
+  const [poolCreationLoading, setPoolCreationLoading] = useState(false);
+  const [poolCreationMessage, setPoolCreationMessage] = useState("");
+  const [poolInspectionLoading, setPoolInspectionLoading] = useState(false);
+  const [poolInspectionMessage, setPoolInspectionMessage] = useState("");
+  const [poolInspectionResult, setPoolInspectionResult] = useState(null);
+  const [adminAuditLoading, setAdminAuditLoading] = useState(false);
+  const [adminAuditMessage, setAdminAuditMessage] = useState("");
+  const [adminAuditResult, setAdminAuditResult] = useState(null);
+  const [damnMetadataLoading, setDamnMetadataLoading] = useState(false);
+  const [damnMetadataUploadLoading, setDamnMetadataUploadLoading] = useState(false);
+  const [damnMetadataCreateLoading, setDamnMetadataCreateLoading] = useState(false);
+  const [damnMetadataMessage, setDamnMetadataMessage] = useState("");
+  const [damnMetadataResult, setDamnMetadataResult] = useState(null);
+  const [damnMetadataUri, setDamnMetadataUri] = useState("");
 
   useEffect(() => {
     if (!tokenLogo) {
@@ -467,7 +606,12 @@ function App() {
   };
 
   const updateApplicationStatus = async (id, status) => {
-    await updateApplication(id, { status });
+    setAccountMessage("");
+    const saved = await updateApplication(id, { status });
+    if (saved) {
+      setAccountMessage(`Application status updated to ${status}.`);
+    }
+    return saved;
   };
 
   const handlePlatformFeePayment = async (application) => {
@@ -725,7 +869,7 @@ function App() {
   };
 
   if (
-    ["apply", "developerRoom", "tokenSubmit", "tokenCreate", "payment"].includes(
+    ["apply", "developerRoom", "tokenSubmit", "payment"].includes(
       currentPage
     ) &&
     (!authUser || !emailVerified)
@@ -779,6 +923,88 @@ function App() {
         }}
       >
         CONNECTING TO FORJAR...
+      </main>
+    );
+  }
+
+  // DEVNET PLATFORM FEE PAYMENT
+  if (currentPage === "payment") {
+    const application = getDeveloperApplication();
+    const paymentAvailable = application &&
+      (application.status === "Platform fee required" ||
+        (application.status === "Approved" && application.paymentStatus !== "Confirmed"));
+
+    return (
+      <main style={pageStyle}>
+        <div style={{ maxWidth: "760px", margin: "0 auto" }}>
+          <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>
+            ← BACK TO LAUNCH ROOM
+          </button>
+          <header style={headingStyle}>
+            <img src="/images/forjar.png" alt="FORJAR" style={logoStyle} />
+            <h1 style={{ fontSize: "clamp(30px, 6vw, 48px)", letterSpacing: "3px", fontWeight: "900" }}>
+              PLATFORM FEE PAYMENT
+            </h1>
+            <p style={{ color: "#DDB5F0", marginTop: "14px", lineHeight: "1.7" }}>
+              Complete the FORJAR platform-fee test transfer on Solana Devnet.
+            </p>
+          </header>
+
+          {!paymentAvailable ? (
+            <section style={{ ...panelStyle, textAlign: "center" }}>
+              <h2 style={{ color: "#DDAAFF" }}>PAYMENT STEP NOT AVAILABLE</h2>
+              <p style={{ color: "#C9ACD8", lineHeight: "1.7", marginTop: "12px" }}>
+                This step is available after your concept has been approved and before the platform fee is confirmed.
+              </p>
+              <button style={primaryButtonStyle} onClick={() => setCurrentPage("developerRoom")}>
+                RETURN TO LAUNCH ROOM
+              </button>
+            </section>
+          ) : (
+            <section style={panelStyle}>
+              <div style={{ padding: "16px", background: "#21002F", border: "1px solid #A85BD0", borderRadius: "10px" }}>
+                <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>
+                  Devnet SOL has no monetary value. This is a test transfer, not a mainnet payment.
+                </p>
+              </div>
+              <h2 style={{ color: "#E7C9F5", marginTop: "24px" }}>{application.projectName}</h2>
+              <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
+                Test amount: <strong>{PLATFORM_FEE_SOL} DEVNET SOL</strong>
+              </p>
+              <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", overflowWrap: "anywhere" }}>
+                Admin recipient: {PLATFORM_FEE_RECIPIENT}
+              </p>
+              {connectedWallet ? (
+                <div style={{ marginTop: "18px", padding: "14px", border: "1px solid #43C98B", borderRadius: "9px", background: "#10291F" }}>
+                  <strong style={{ color: "#75E0AE" }}>DEVNET WALLET CONNECTED</strong>
+                  <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>{connectedWallet.publicKey}</p>
+                  <p style={{ color: "#C9ACD8", marginTop: "6px" }}>Balance: {connectedWallet.balance.toFixed(4)} TEST SOL</p>
+                </div>
+              ) : (
+                <button type="button" style={primaryButtonStyle} onClick={handleWalletConnect} disabled={walletLoading}>
+                  {walletLoading ? "CONNECTING..." : "CONNECT PHANTOM DEVNET WALLET"}
+                </button>
+              )}
+              {paymentMessage && (
+                <p style={{ color: paymentMessage.startsWith("Devnet transfer sent") ? "#75E0AE" : "#FFB4C2", marginTop: "18px", lineHeight: "1.7", overflowWrap: "anywhere" }}>
+                  {paymentMessage}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={!connectedWallet || paymentLoading}
+                style={{ ...primaryButtonStyle, opacity: !connectedWallet || paymentLoading ? 0.6 : 1, cursor: !connectedWallet || paymentLoading ? "not-allowed" : "pointer" }}
+                onClick={() => handlePlatformFeePayment(application)}
+              >
+                {paymentLoading ? "WAITING FOR PHANTOM..." : `SEND ${PLATFORM_FEE_SOL} DEVNET SOL`}
+              </button>
+              <p style={{ color: "#A98BB7", fontSize: "12px", lineHeight: "1.6", marginTop: "14px" }}>
+                Check the wallet address and amount in Phantom before approving. After the transfer, admin must verify the transaction on Devnet.
+              </p>
+            </section>
+          )}
+        </div>
       </main>
     );
   }
@@ -2006,12 +2232,14 @@ function App() {
                         ? "Your concept has passed review. Complete the Devnet platform-fee test transfer before token details are unlocked."
                         : application.status === "Payment submitted"
                           ? "Your platform fee submission is waiting for admin confirmation."
-                          : application.status === "Token details submitted"
-                            ? "Your token identity is waiting for admin review. Once approved, you can create the SPL token on Devnet."
+                          : application.status === "Token identity ready"
+                              ? "Your token identity is saved. Continue in the launch workspace to create the Devnet mint and prepare liquidity."
+                              : application.status === "Token details submitted"
+                            ? "Your saved token identity is ready for Devnet mint creation in the launch workspace."
                             : application.status === "Token approved"
-                              ? "Your token identity has been approved. Continue to submit your on-chain token and liquidity proof."
+                              ? "Your token identity is ready. Continue in the launch workspace to create the Devnet mint."
                               : application.status === "Token rejected"
-                                ? "Your submitted token details were not approved."
+                                ? "Your token identity needs changes. Reopen the launch workspace to correct it."
                                 : application.status ===
                                     "Token creation submitted"
                                   ? "Your token mint and liquidity pool details are waiting for admin verification."
@@ -2022,7 +2250,7 @@ function App() {
                                         "Token creation rejected"
                                       ? "Your on-chain submission needs correction. Review the admin feedback and submit the corrected token and pool details again."
                                       : application.status === "Approved" && application.paymentStatus === "Confirmed"
-                          ? "Your platform-fee transfer has been verified. You can now submit token details."
+                          ? "Your platform-fee transfer has been verified. Open the Devnet launch workspace to enter token details and create the mint."
                           : application.status === "Approved"
                             ? "Your concept was previously approved. Complete the Devnet test transfer before token details unlock."
                             : "Your concept is being processed."}
@@ -2030,16 +2258,25 @@ function App() {
               </div>
 
               {application.paymentStatus === "Confirmed" &&
-                ["Approved", "Token rejected"].includes(application.status) && (
-                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>
-                    {application.status === "Token rejected" ? "RESUBMIT TOKEN IDENTITY" : "SUBMIT TOKEN IDENTITY"}
-                  </button>
-              )}
-
-              {application.paymentStatus === "Confirmed" &&
-                ["Token mint created", "Token creation rejected"].includes(application.status) && (
-                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>
-                    {application.status === "Token creation rejected" ? "RESUBMIT LIQUIDITY POOL PROOF" : "SUBMIT LIQUIDITY POOL PROOF"}
+                [
+                  "Approved",
+                  "Token rejected",
+                  "Token identity ready",
+                  "Token details submitted",
+                  "Token approved",
+                  "Token mint created",
+                  "Token creation submitted",
+                  "Token creation rejected",
+                ].includes(application.status) && (
+                  <button
+                    style={primaryButtonStyle}
+                    onClick={() => {
+                      setAccountMessage("");
+                      setTokenMintMessage("");
+                      setCurrentPage("tokenSubmit");
+                    }}
+                  >
+                    OPEN DEVNET LAUNCH WORKSPACE
                   </button>
               )}
 
@@ -2166,17 +2403,19 @@ function App() {
                       marginTop: "8px",
                     }}
                   >
-                    ON-CHAIN TOKEN DETAILS SUBMITTED — ADMIN REVIEW REQUIRED.
+                    TOKEN IDENTITY SAVED — CONTINUE IN THE DEVNET LAUNCH WORKSPACE.
                   </p>
                 </div>
               )}
 
-              {application.status === "Token approved" && (
-                <div style={{ marginTop: "22px", padding: "20px", borderRadius: "10px", background: "#21002F", border: "1px solid #A85BD0" }}>
-                  <h3 style={{ color: "#75E0AE" }}>TOKEN IDENTITY ACCEPTED</h3>
-                  <p style={{ color: "#C9ACD8", lineHeight: "1.7", marginTop: "10px" }}>Your token details are approved. Create the SPL token on Solana Devnet with your connected Phantom wallet. Phantom will ask you to approve the transaction.</p>
-                  <button style={primaryButtonStyle} onClick={() => { setTokenMintMessage(""); setCurrentPage("tokenCreate"); }}>CREATE TOKEN ON DEVNET</button>
-                </div>
+              {["Token identity ready", "Token details submitted", "Token approved"].includes(application.status) &&
+                application.tokenDetails && (
+                  <div style={{ marginTop: "22px", padding: "20px", borderRadius: "10px", background: "#21002F", border: "1px solid #A85BD0" }}>
+                    <h3 style={{ color: "#DDAAFF" }}>TOKEN IDENTITY SAVED</h3>
+                    <p style={{ color: "#C9ACD8", lineHeight: "1.7", marginTop: "10px" }}>
+                      Your token identity no longer needs a separate admin review. Continue in the launch workspace to create the Devnet mint, then prepare and submit liquidity evidence for final review.
+                    </p>
+                  </div>
               )}
 
               {application.status === "Token mint created" && application.tokenDetails?.mintAddress && (
@@ -2186,7 +2425,7 @@ function App() {
                   <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", overflowWrap: "anywhere" }}>Creation transaction: {application.tokenDetails.mintTransaction}</p>
                   <a href={`https://explorer.solana.com/address/${application.tokenDetails.mintAddress}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF", display: "inline-block", marginTop: "12px" }}>View token on Solana Explorer</a>
                   <p style={{ color: "#C9ACD8", marginTop: "14px", lineHeight: "1.7" }}>Next stage: create and fund a separate liquidity pool. The mint alone is not a tradable market.</p>
-                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>SUBMIT LIQUIDITY POOL PROOF</button>
+                  <button style={primaryButtonStyle} onClick={() => { setAccountMessage(""); setCurrentPage("tokenSubmit"); }}>CONTINUE IN LAUNCH WORKSPACE</button>
                 </div>
               )}
 
@@ -2338,140 +2577,32 @@ function App() {
     );
   }
 
-  // DEVNET SPL TOKEN CREATION — developer wallet signs through Phantom.
-  if (currentPage === "tokenCreate") {
-    const application = getDeveloperApplication();
-    const canCreate = application && application.paymentStatus === "Confirmed" && application.status === "Token approved" && application.tokenDetails;
-
-
-const handleCreateDevnetToken = async () => {
-  if (!canCreate) return;
-
-  setTokenMintLoading(true);
-  setTokenMintMessage("");
-
-  try {
-    const wallet = await connectWallet();
-    setConnectedWallet(wallet);
-
-    const result = await createDevnetToken({
-      expectedOwner: wallet.publicKey,
-      supply: tokenSupply,
-      decimals: Number(tokenDecimals),
-    });
-
-    const savedDetails = {
-      ...(application.tokenDetails || {}),
-      developerWalletAddress: result.developerWalletAddress,
-      mintAddress: result.mintAddress,
-      mintTransaction: result.signature,
-      tokenAccountAddress: result.tokenAccountAddress,
-      totalSupply: result.totalSupply,
-      decimals: result.decimals,
-      network: "Devnet",
-      mintCreatedAt: new Date().toISOString(),
-    };
-
-    const saved = await updateApplication(application.id, {
-      tokenDetails: savedDetails,
-      status: "Token mint created",
-    });
-
-    if (!saved) {
-      setTokenMintMessage(
-        `The token was created on Devnet, but FORJAR could not save its details. Keep this mint address and transaction signature safe. Mint: ${result.mintAddress} | Signature: ${result.signature}`
-      );
-      return;
-    }
-
-    setTokenMintMessage(
-      "Token created and its details saved to your FORJAR application."
-    );
-  } catch (error) {
-    setTokenMintMessage(
-      error?.message || "Token creation failed. No successful creation was confirmed."
-    );
-  } finally {
-    setTokenMintLoading(false);
-  }
-};
-
-    if (!canCreate) {
-      return (
-        <main style={pageStyle}>
-          <section style={{ ...panelStyle, maxWidth: "650px", margin: "60px auto", textAlign: "center" }}>
-            <h2 style={{ color: "#DDAAFF" }}>TOKEN CREATION NOT AVAILABLE</h2>
-            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>This step unlocks only after your platform fee is confirmed and an admin approves your token details.</p>
-            <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
-          </section>
-        </main>
-      );
-    }
-
-    return (
-      <main style={pageStyle}>
-        <div style={{ maxWidth: "760px", margin: "0 auto" }}>
-          <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>← BACK TO LAUNCH ROOM</button>
-          <header style={headingStyle}>
-            <h1 style={{ fontSize: "clamp(30px, 6vw, 48px)", letterSpacing: "3px", fontWeight: "900" }}>CREATE YOUR TOKEN</h1>
-            <p style={{ color: "#DDB5F0", marginTop: "14px", lineHeight: "1.7" }}>Create the approved SPL token directly on Solana Devnet. Your connected Phantom wallet is the payer and mint authority.</p>
-          </header>
-          <section style={panelStyle}>
-            <div style={{ padding: "16px", background: "#21002F", border: "1px solid #A85BD0", borderRadius: "10px" }}>
-              <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
-              <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>Devnet SOL and tokens have no monetary value. This step creates a token mint and initial supply; it does not create a liquidity pool or enable trading.</p>
-            </div>
-            <h2 style={{ color: "#E7C9F5", marginTop: "24px" }}>{application.tokenDetails.name} ({application.tokenDetails.symbol})</h2>
-            <p style={{ color: "#C9ACD8", marginTop: "8px" }}>{application.tokenDetails.description}</p>
-            <label style={labelStyle}>INITIAL TOKEN SUPPLY<input style={inputStyle} type="number" min="1" step="1" value={tokenSupply} onChange={(e) => setTokenSupply(e.target.value)} /></label>
-            <label style={labelStyle}>DECIMAL PLACES<input style={inputStyle} type="number" min="0" max="9" step="1" value={tokenDecimals} onChange={(e) => setTokenDecimals(e.target.value)} /></label>
-            <p style={{ color: "#A98BB7", marginTop: "12px", lineHeight: "1.6", fontSize: "13px" }}>The complete initial supply will be minted to the connected developer wallet. Name, symbol and logo are currently FORJAR application details; this first mint step does not attach Metaplex on-chain metadata.</p>
-            {tokenMintMessage && <p style={{ color: tokenMintMessage.startsWith("Token created") ? "#75E0AE" : "#FFB4C2", marginTop: "18px", lineHeight: "1.7", overflowWrap: "anywhere" }}>{tokenMintMessage}</p>}
-            {application.status === "Token mint created" && application.tokenDetails?.mintAddress ? (
-              <div style={{ marginTop: "18px", padding: "16px", background: "#10291F", border: "1px solid #43C98B", borderRadius: "10px" }}>
-                <strong style={{ color: "#75E0AE" }}>TOKEN MINT SAVED</strong>
-                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>{application.tokenDetails.mintAddress}</p>
-                <button style={primaryButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
-              </div>
-            ) : (
-              <button type="button" disabled={tokenMintLoading} style={{ ...primaryButtonStyle, opacity: tokenMintLoading ? 0.65 : 1 }} onClick={handleCreateDevnetToken}>{tokenMintLoading ? "WAITING FOR PHANTOM / CONFIRMING..." : "CREATE TOKEN WITH PHANTOM"}</button>
-            )}
-          </section>
-        </div>
-      </main>
-    );
-  }
-
-  // TOKEN IDENTITY SUBMISSION, THEN SEPARATE LIQUIDITY PROOF SUBMISSION
+  // UNIFIED DEVNET LAUNCH WORKSPACE:
+  // token identity -> SPL mint -> liquidity evidence -> final admin review.
   if (currentPage === "tokenSubmit") {
     const application = getDeveloperApplication();
-    const identityStage = application &&
-      application.paymentStatus === "Confirmed" &&
-      ["Approved", "Token rejected"].includes(application.status);
-    const liquidityStage = application &&
-      application.paymentStatus === "Confirmed" &&
-      ["Token mint created", "Token creation rejected"].includes(application.status) &&
-      Boolean(application.tokenDetails?.mintAddress && application.tokenDetails?.mintTransaction);
-
-    if (!identityStage && !liquidityStage) {
-      return (
-        <main style={pageStyle}>
-          <section style={{ ...panelStyle, maxWidth: "650px", margin: "60px auto", textAlign: "center" }}>
-            <h2 style={{ color: "#DDAAFF" }}>THIS STEP IS NOT AVAILABLE</h2>
-            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
-              Submit your token identity first. After admin approval, create the token on Devnet. Then submit separate liquidity-pool proof.
-            </p>
-            <button style={primaryButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
-          </section>
-        </main>
-      );
-    }
-
     const savedToken = application?.tokenDetails || {};
+    const hasIdentity = Boolean(savedToken.name && savedToken.symbol && savedToken.description && savedToken.logoPath);
+    const hasMint = Boolean(savedToken.mintAddress && savedToken.mintTransaction);
+    const paymentConfirmed = application?.paymentStatus === "Confirmed";
+
+    const identityStage = paymentConfirmed && !hasMint &&
+      (!hasIdentity || ["Approved", "Token rejected"].includes(application.status));
+
+    const mintStage = paymentConfirmed && hasIdentity && !hasMint &&
+      ["Token identity ready", "Token details submitted", "Token approved"].includes(application.status);
+
+    const liquidityStage = paymentConfirmed && hasMint &&
+      ["Token mint created", "Token creation submitted", "Token creation rejected"].includes(application.status);
+
     const handleIdentitySubmit = async (event) => {
       event.preventDefault();
       setAccountMessage("");
-      if (!tokenName.trim() || !tokenSymbol.trim() || !tokenDescription.trim()) {
+      const name = tokenName.trim() || savedToken.name || "";
+      const symbol = (tokenSymbol.trim() || savedToken.symbol || "").toUpperCase();
+      const description = tokenDescription.trim() || savedToken.description || "";
+
+      if (!name || !symbol || !description) {
         setAccountMessage("Complete the token name, symbol and description.");
         return;
       }
@@ -2499,85 +2630,171 @@ const handleCreateDevnetToken = async () => {
 
         const details = {
           ...savedToken,
-          name: tokenName.trim(),
-          symbol: tokenSymbol.trim().toUpperCase(),
-          description: tokenDescription.trim(),
+          name,
+          symbol,
+          description,
           logoPath,
           developerEmail: developerAccount?.email,
           network: "Devnet",
-          submittedAt: new Date().toLocaleString(),
+          identitySavedAt: new Date().toISOString(),
         };
         const saved = await updateApplication(application.id, {
           tokenDetails: details,
-          status: "Token details submitted",
+          status: "Token identity ready",
         });
         if (!saved) {
           if (uploadedLogoPath) await supabase.storage.from("concept-images").remove([uploadedLogoPath]);
           return;
         }
         setTokenLogo(null);
-        setCurrentPage("developerRoom");
+        setAccountMessage("Token identity saved. Your Devnet mint creation step is now available.");
       } catch (error) {
         if (uploadedLogoPath) await supabase.storage.from("concept-images").remove([uploadedLogoPath]);
-        setAccountMessage(`Token identity submission failed: ${error.message || "Unknown error"}`);
+        setAccountMessage(`Token identity could not be saved: ${error.message || "Unknown error"}`);
       } finally {
         setTokenUploadLoading(false);
       }
     };
 
-    const handleLiquiditySubmit = async (event) => {
-      event.preventDefault();
-      setAccountMessage("");
-      const walletAddress = savedToken.developerWalletAddress || "";
-      const mint = savedToken.mintAddress || "";
-      const mintTx = savedToken.mintTransaction || "";
-      if (!walletAddress || !mint || !mintTx) {
-        setAccountMessage("The saved Devnet token mint proof is incomplete. Return to the Launch Room and check your token creation record.");
-        return;
-      }
-      if (!dexName.trim() || !poolAddress.trim() || !poolTransaction.trim() || !(Number(liquiditySolAmount) > 0) || !(Number(liquidityTokenAmount) > 0)) {
-        setAccountMessage("Complete the pool platform, pool address, funding signature and both positive liquidity amounts.");
-        return;
-      }
-      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(poolAddress.trim())) {
-        setAccountMessage("Check the pool address. It must be a valid Solana address format.");
-        return;
-      }
-      if (!/^[1-9A-HJ-NP-Za-km-z]{80,100}$/.test(poolTransaction.trim())) {
-        setAccountMessage("Enter the full Solana Devnet pool creation or funding transaction signature.");
-        return;
-      }
-
-      setTokenUploadLoading(true);
+    const handleCreateDevnetToken = async () => {
+      if (!mintStage) return;
+      setTokenMintLoading(true);
+      setTokenMintMessage("");
       try {
-        const details = {
+        const wallet = await connectWallet();
+        setConnectedWallet(wallet);
+        const result = await createDevnetToken({
+          expectedOwner: wallet.publicKey,
+          supply: tokenSupply,
+          decimals: Number(tokenDecimals),
+        });
+        const savedDetails = {
           ...savedToken,
-          dexName: dexName.trim(),
-          poolAddress: poolAddress.trim(),
-          poolTransaction: poolTransaction.trim(),
-          liquiditySolAmount: liquiditySolAmount.trim(),
-          liquidityTokenAmount: liquidityTokenAmount.trim(),
-          liquiditySubmittedAt: new Date().toLocaleString(),
+          developerWalletAddress: result.developerWalletAddress,
+          mintAddress: result.mintAddress,
+          mintTransaction: result.signature,
+          tokenAccountAddress: result.tokenAccountAddress,
+          totalSupply: result.totalSupply,
+          decimals: result.decimals,
           network: "Devnet",
+          mintCreatedAt: new Date().toISOString(),
         };
         const saved = await updateApplication(application.id, {
-          tokenDetails: details,
-          status: "Token creation submitted",
+          tokenDetails: savedDetails,
+          status: "Token mint created",
         });
-        if (saved) {
-          setDexName("");
-          setPoolAddress("");
-          setPoolTransaction("");
-          setLiquiditySolAmount("");
-          setLiquidityTokenAmount("");
-          setCurrentPage("developerRoom");
+        if (!saved) {
+          setTokenMintMessage(
+            `The mint was created on Devnet, but FORJAR could not save its record. Do not create another mint yet. Keep these details for recovery: Mint ${result.mintAddress}; transaction ${result.signature}.`
+          );
+          return;
         }
+        setTokenMintMessage("Devnet token mint created and saved. Continue below to create the liquidity pool.");
       } catch (error) {
-        setAccountMessage(`Liquidity proof submission failed: ${error.message || "Unknown error"}`);
+        setTokenMintMessage(error?.message || "Token creation failed. No successful creation was confirmed.");
       } finally {
-        setTokenUploadLoading(false);
+        setTokenMintLoading(false);
       }
     };
+
+    // Recover the pool that has ALREADY been confirmed on Devnet.
+    // This handler only writes the known on-chain evidence to Supabase;
+    // it never calls Meteora or submits another blockchain transaction.
+    const handleRecoverConfirmedPool = async () => {
+      setPoolCreationMessage("");
+      setAccountMessage("");
+
+      if (!application?.id || !savedToken?.mintAddress) {
+        setPoolCreationMessage(
+          "Recovery cannot continue because FORJAR cannot identify the original application or saved mint. No new pool will be created."
+        );
+        return;
+      }
+
+      const recoveredDetails = {
+        ...savedToken,
+        dexName: "Meteora DAMM v2",
+        poolAddress: "A8y7nYjtgMbVLrBAu6Lumkprr3nLqsoKKHtK1xCLC3Zg",
+        poolTransaction: "48kUgrgarvdGg3qRK4S1SAgmJrZExYpMLnuZpuqZmSSWAj5rXZjCM84rQcBWeK4P6p6rmXGrWif1Y8vjuuv95hvX",
+        liquiditySolAmount: "1",
+        liquidityTokenAmount: "1000000000",
+        liquiditySubmittedAt: new Date().toISOString(),
+        network: "Devnet",
+        poolRecoveryStatus: "Existing confirmed pool — recovered without creating another pool",
+      };
+
+      setPoolCreationLoading(true);
+      try {
+        const saved = await updateApplication(application.id, {
+          tokenDetails: recoveredDetails,
+          status: "Token creation submitted",
+        });
+
+        if (!saved) {
+          setPoolCreationMessage(
+            "The existing pool was NOT resubmitted. Supabase still refused the database update. Check the database error shown below; the on-chain pool remains intact."
+          );
+          return;
+        }
+
+        setPoolAddress(recoveredDetails.poolAddress);
+        setPoolTransaction(recoveredDetails.poolTransaction);
+        setPoolCreationMessage(
+          "Existing Meteora Devnet pool details recovered and saved to the original application. No new pool was created. Your launch is waiting for final admin review."
+        );
+        setCurrentPage("developerRoom");
+      } catch (error) {
+        setPoolCreationMessage(
+          `Recovery save failed. No blockchain transaction was sent. Supabase error: ${error?.message || "Unknown error"}`
+        );
+      } finally {
+        setPoolCreationLoading(false);
+      }
+    };
+
+    // Inspect the already-created DAMM v2 pool. This is read-only and
+    // does not create a pool, mint tokens, transfer SOL or request signing.
+    const handleInspectExistingPool = async () => {
+      setPoolInspectionLoading(true);
+      setPoolInspectionMessage("");
+      setPoolInspectionResult(null);
+
+      try {
+        const wallet = await connectWallet();
+        setConnectedWallet(wallet);
+
+        const result = await inspectExistingMeteoraDevnetPool({
+          expectedOwner: savedToken.developerWalletAddress,
+          tokenMint: savedToken.mintAddress,
+          poolAddress: "A8y7nYjtgMbVLrBAu6Lumkprr3nLqsoKKHtK1xCLC3Zg",
+        });
+
+        setPoolInspectionResult(result);
+        setPoolInspectionMessage(
+          "Read-only inspection completed. No blockchain transaction was sent."
+        );
+      } catch (error) {
+        setPoolInspectionMessage(
+          error?.message || "Could not inspect the existing Devnet pool."
+        );
+      } finally {
+        setPoolInspectionLoading(false);
+      }
+    };
+
+    if (!application || !paymentConfirmed || (!identityStage && !mintStage && !liquidityStage)) {
+      return (
+        <main style={pageStyle}>
+          <section style={{ ...panelStyle, maxWidth: "650px", margin: "60px auto", textAlign: "center" }}>
+            <h2 style={{ color: "#DDAAFF" }}>LAUNCH WORKSPACE NOT AVAILABLE</h2>
+            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
+              This workspace unlocks after your Devnet platform-fee transfer has been confirmed.
+            </p>
+            <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>RETURN TO LAUNCH ROOM</button>
+          </section>
+        </main>
+      );
+    }
 
     return (
       <main style={pageStyle}>
@@ -2585,85 +2802,176 @@ const handleCreateDevnetToken = async () => {
           <button style={backButtonStyle} onClick={() => setCurrentPage("developerRoom")}>← BACK TO LAUNCH ROOM</button>
           <header style={headingStyle}>
             <img src="/images/forjar.png" alt="FORJAR" style={logoStyle} />
-            <h1 style={{ fontSize: "clamp(30px, 6vw, 50px)", letterSpacing: "3px", fontWeight: "900" }}>
-              {identityStage ? "TOKEN IDENTITY SUBMISSION" : "LIQUIDITY POOL PROOF"}
-            </h1>
+            <h1 style={{ fontSize: "clamp(30px, 6vw, 50px)", letterSpacing: "3px", fontWeight: "900" }}>DEVNET LAUNCH WORKSPACE</h1>
             <p style={{ color: "#DDB5F0", marginTop: "15px", lineHeight: "1.7" }}>
-              Approved project: <strong>{application.projectName}</strong>
+              Project: <strong>{application.projectName}</strong>
             </p>
           </header>
 
           <section style={panelStyle}>
-            <div style={{ marginTop: "4px", padding: "16px", borderRadius: "10px", background: "#21002F", border: "1px solid #70418A" }}>
+            <div style={{ padding: "16px", borderRadius: "10px", background: "#21002F", border: "1px solid #70418A" }}>
               <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
               <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>
-                Devnet SOL and tokens have no monetary value. FORJAR does not create your token or liquidity pool. Admin review checks the public on-chain information you submit; a form submission alone does not prove that liquidity exists.
+                Devnet SOL and tokens have no monetary value. FORJAR creates the SPL mint in this workspace. Pool creation is integrated with Meteora DAMM v2 for Devnet testing. The existing SPL mint is used; no second token is created.
               </p>
             </div>
 
-            {identityStage ? (
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "20px" }}>
+              <span style={{ padding: "8px 12px", borderRadius: "20px", background: identityStage ? "#4A1764" : "#173B2C", color: "white", fontSize: "12px" }}>1. TOKEN IDENTITY</span>
+              <span style={{ padding: "8px 12px", borderRadius: "20px", background: mintStage ? "#4A1764" : hasMint ? "#173B2C" : "#2A1732", color: "white", fontSize: "12px" }}>2. DEVNET MINT</span>
+              <span style={{ padding: "8px 12px", borderRadius: "20px", background: liquidityStage ? "#4A1764" : "#2A1732", color: "white", fontSize: "12px" }}>3. LIQUIDITY POOL</span>
+            </div>
+
+            {identityStage && (
               <form onSubmit={handleIdentitySubmit}>
-                <h3 style={{ color: "#DDAAFF", marginTop: "24px" }}>TOKEN IDENTITY</h3>
+                <h2 style={{ color: "#DDAAFF", marginTop: "26px" }}>TOKEN IDENTITY</h2>
                 <label style={labelStyle}>TOKEN NAME
                   <input style={inputStyle} value={tokenName || savedToken.name || ""} onChange={(e) => setTokenName(e.target.value)} maxLength={40} required placeholder="Token name" />
                 </label>
                 <label style={labelStyle}>TOKEN SYMBOL
-                  <input style={inputStyle} value={tokenSymbol || savedToken.symbol || ""} onChange={(e) => setTokenSymbol(e.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10))} maxLength={10} required placeholder="e.g. DORGE" />
+                  <input style={inputStyle} value={tokenSymbol || savedToken.symbol || ""} onChange={(e) => setTokenSymbol(e.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10))} maxLength={10} required placeholder="e.g. DAMN" />
                 </label>
                 <label style={labelStyle}>TOKEN LOGO
                   <input style={inputStyle} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => setTokenLogo(e.target.files?.[0] || null)} />
                 </label>
                 {(tokenLogoPreview || savedToken.logoPath) && (
-                  <img
-                    src={tokenLogoPreview || getConceptImageUrl(savedToken.logoPath)}
-                    alt="Token logo preview"
-                    style={{ width: "130px", height: "130px", objectFit: "contain", display: "block", margin: "16px auto", borderRadius: "12px", background: "#160020" }}
-                  />
+                  <img src={tokenLogoPreview || getConceptImageUrl(savedToken.logoPath)} alt="Token logo preview"
+                    style={{ width: "130px", height: "130px", objectFit: "contain", display: "block", margin: "16px auto", borderRadius: "12px", background: "#160020" }} />
                 )}
                 <label style={labelStyle}>TOKEN DESCRIPTION
                   <textarea style={{ ...inputStyle, minHeight: "110px", resize: "vertical" }} value={tokenDescription || savedToken.description || ""} onChange={(e) => setTokenDescription(e.target.value)} maxLength={500} required placeholder="Describe your token." />
                 </label>
                 <p style={{ color: "#A98BB7", fontSize: "13px", marginTop: "14px", lineHeight: "1.6" }}>
-                  Submit the token's name, symbol, logo and description for admin approval first. After approval, FORJAR will unlock the Devnet mint creation step.
+                  Save the identity, then create the Devnet mint. There is no separate token-identity admin review; final review follows the mint and liquidity submission.
                 </p>
                 {accountMessage && <p style={{ color: "#FFB4C2", marginTop: "18px", lineHeight: "1.7" }}>{accountMessage}</p>}
                 <button type="submit" disabled={tokenUploadLoading} style={{ ...primaryButtonStyle, opacity: tokenUploadLoading ? 0.65 : 1 }}>
-                  {tokenUploadLoading ? "UPLOADING & SUBMITTING..." : "SUBMIT TOKEN IDENTITY FOR ADMIN REVIEW"}
+                  {tokenUploadLoading ? "SAVING TOKEN IDENTITY..." : "SAVE IDENTITY & CONTINUE"}
                 </button>
               </form>
-            ) : (
-              <form onSubmit={handleLiquiditySubmit}>
-                <h3 style={{ color: "#DDAAFF", marginTop: "24px" }}>APPROVED TOKEN & ON-CHAIN MINT</h3>
-                <p style={{ color: "#E7C9F5", marginTop: "12px" }}>Token: <strong>{savedToken.name} ({savedToken.symbol})</strong></p>
-                <p style={{ color: "#C9ACD8", marginTop: "10px", overflowWrap: "anywhere" }}>Developer wallet: {savedToken.developerWalletAddress}</p>
-                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Mint address: {savedToken.mintAddress}</p>
-                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>Mint transaction: {savedToken.mintTransaction}</p>
-                <a href={`https://explorer.solana.com/address/${savedToken.mintAddress}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ color: "#DDAAFF", display: "inline-block", marginTop: "10px" }}>View mint on Solana Explorer</a>
+            )}
 
-                <h3 style={{ color: "#DDAAFF", marginTop: "30px" }}>ON-CHAIN LIQUIDITY POOL PROOF</h3>
-                <label style={labelStyle}>DEX / POOL PLATFORM
-                  <input style={inputStyle} value={dexName} onChange={(e) => setDexName(e.target.value)} required placeholder="Name of the Devnet DEX / pool program" />
+            {mintStage && (
+              <div>
+                <h2 style={{ color: "#DDAAFF", marginTop: "26px" }}>CREATE DEVNET TOKEN MINT</h2>
+                {savedToken.logoPath && (
+                  <img src={getConceptImageUrl(savedToken.logoPath)} alt={`${savedToken.name} token logo`}
+                    style={{ width: "120px", height: "120px", objectFit: "contain", display: "block", margin: "18px auto", borderRadius: "12px", background: "#160020" }} />
+                )}
+                <h3 style={{ color: "#E7C9F5", marginTop: "14px" }}>{savedToken.name} ({savedToken.symbol})</h3>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7" }}>{savedToken.description}</p>
+                <label style={labelStyle}>INITIAL TOKEN SUPPLY
+                  <input style={inputStyle} type="number" min="1" step="1" value={tokenSupply} onChange={(e) => setTokenSupply(e.target.value)} />
                 </label>
-                <label style={labelStyle}>POOL ADDRESS
-                  <input style={inputStyle} value={poolAddress} onChange={(e) => setPoolAddress(e.target.value.trim())} required placeholder="Actual liquidity pool address" />
+                <label style={labelStyle}>DECIMAL PLACES
+                  <input style={inputStyle} type="number" min="0" max="9" step="1" value={tokenDecimals} onChange={(e) => setTokenDecimals(e.target.value)} />
                 </label>
-                <label style={labelStyle}>POOL CREATION / FUNDING TRANSACTION SIGNATURE
-                  <input style={inputStyle} value={poolTransaction} onChange={(e) => setPoolTransaction(e.target.value.trim())} required placeholder="Full Devnet transaction signature" />
-                </label>
-                <label style={labelStyle}>SOL CONTRIBUTED TO THE POOL
-                  <input style={inputStyle} type="number" min="0.000000001" step="any" value={liquiditySolAmount} onChange={(e) => setLiquiditySolAmount(e.target.value)} required placeholder="Amount of Devnet SOL" />
-                </label>
-                <label style={labelStyle}>TOKEN AMOUNT CONTRIBUTED TO THE POOL
-                  <input style={inputStyle} type="number" min="0.000000001" step="any" value={liquidityTokenAmount} onChange={(e) => setLiquidityTokenAmount(e.target.value)} required placeholder="Amount of your token" />
-                </label>
-                <p style={{ color: "#A98BB7", fontSize: "13px", marginTop: "10px", lineHeight: "1.6" }}>
-                  Create and fund the pool yourself on a Devnet-supported platform. The minimum liquidity target is a separate admin review requirement. Devnet values are test values only and do not represent USD value.
+                <p style={{ color: "#A98BB7", marginTop: "12px", lineHeight: "1.6", fontSize: "13px" }}>
+                  The full initial supply is minted to the connected developer wallet. Name, symbol and logo are currently FORJAR application metadata; this mint function does not yet attach Metaplex on-chain metadata.
                 </p>
-                {accountMessage && <p style={{ color: "#FFB4C2", marginTop: "18px", lineHeight: "1.7" }}>{accountMessage}</p>}
-                <button type="submit" disabled={tokenUploadLoading} style={{ ...primaryButtonStyle, opacity: tokenUploadLoading ? 0.65 : 1 }}>
-                  {tokenUploadLoading ? "SAVING POOL PROOF..." : "SUBMIT LIQUIDITY PROOF FOR ADMIN REVIEW"}
+                {tokenMintMessage && <p style={{ color: tokenMintMessage.startsWith("Devnet token mint created") ? "#75E0AE" : "#FFB4C2", marginTop: "18px", lineHeight: "1.7", overflowWrap: "anywhere" }}>{tokenMintMessage}</p>}
+                <button type="button" disabled={tokenMintLoading} style={{ ...primaryButtonStyle, opacity: tokenMintLoading ? 0.65 : 1 }} onClick={handleCreateDevnetToken}>
+                  {tokenMintLoading ? "WAITING FOR PHANTOM / CONFIRMING..." : "CREATE TOKEN WITH PHANTOM"}
                 </button>
-              </form>
+              </div>
+            )}
+
+            {liquidityStage && (
+              <div>
+                <h2 style={{ color: "#DDAAFF", marginTop: "26px" }}>CREATE METEORA DEVNET LIQUIDITY POOL</h2>
+                <p style={{ color: "#75E0AE", marginTop: "12px", fontWeight: "bold" }}>
+                  Your existing SPL mint is saved. FORJAR will use this mint; it will not create another token.
+                </p>
+                <p style={{ color: "#C9ACD8", marginTop: "10px", overflowWrap: "anywhere" }}>
+                  Developer wallet: {savedToken.developerWalletAddress}
+                </p>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>
+                  Existing token mint: {savedToken.mintAddress}
+                </p>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere" }}>
+                  Mint transaction: {savedToken.mintTransaction}
+                </p>
+                <a
+                  href={`https://explorer.solana.com/address/${savedToken.mintAddress}?cluster=devnet`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "#DDAAFF", display: "inline-block", marginTop: "10px" }}
+                >
+                  View existing mint on Solana Explorer
+                </a>
+
+                <div style={{ marginTop: "24px", padding: "16px", borderRadius: "10px", background: "#21002F", border: "1px solid #70418A" }}>
+                  <strong style={{ color: "#DDAAFF" }}>DEVNET TEST ONLY</strong>
+                  <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px" }}>
+                    Devnet SOL and tokens have no monetary value. This creates a test pool and initial liquidity on Devnet only. It does not create a mainnet pool or make this token available for real-money trading.
+                  </p>
+                </div>
+
+                <div style={{ marginTop: "24px", padding: "16px", borderRadius: "10px", background: "#21002F", border: "1px solid #A85BD0" }}>
+                  <strong style={{ color: "#DDAAFF" }}>EXISTING POOL — INSPECTION ONLY</strong>
+                  <p style={{ color: "#C9ACD8", marginTop: "8px", lineHeight: "1.7", fontSize: "14px", overflowWrap: "anywhere" }}>
+                    FORJAR will inspect the already-confirmed DAMM v2 pool, check the mint and look for the developer wallet's existing position. This step cannot create another pool or move Devnet SOL.
+                  </p>
+                  <p style={{ color: "#C9ACD8", marginTop: "10px", fontSize: "13px", overflowWrap: "anywhere" }}>
+                    Existing pool: A8y7nYjtgMbVLrBAu6Lumkprr3nLqsoKKHtK1xCLC3Zg
+                  </p>
+                </div>
+
+                {poolCreationMessage && (
+                  <p style={{
+                    color: poolCreationMessage.startsWith("Meteora Devnet pool created") ? "#75E0AE" : "#FFB4C2",
+                    marginTop: "18px",
+                    lineHeight: "1.7",
+                    overflowWrap: "anywhere"
+                  }}>
+                    {poolCreationMessage}
+                  </p>
+                )}
+
+                {accountMessage && (
+                  <p style={{ color: "#FFB4C2", marginTop: "14px", lineHeight: "1.7", overflowWrap: "anywhere" }}>
+                    Database diagnostic: {accountMessage}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={poolCreationLoading}
+                  style={{ ...primaryButtonStyle, background: "linear-gradient(90deg, #176B48, #26966B)", opacity: poolCreationLoading ? 0.65 : 1 }}
+                  onClick={handleRecoverConfirmedPool}
+                >
+                  {poolCreationLoading ? "SAVING EXISTING POOL RECORD..." : "RECOVER EXISTING CONFIRMED POOL RECORD"}
+                </button>
+
+                <p style={{ color: "#A98BB7", fontSize: "12px", marginTop: "8px", lineHeight: "1.6" }}>
+                  Recovery only saves the already-confirmed pool address and transaction to Supabase. It does not create another pool or send a wallet transaction.
+                </p>
+
+                <button
+                  type="button"
+                  disabled={poolInspectionLoading || !savedToken.developerWalletAddress || !savedToken.mintAddress}
+                  style={{ ...primaryButtonStyle, background: "linear-gradient(90deg, #176B48, #26966B)", opacity: poolInspectionLoading ? 0.65 : 1 }}
+                  onClick={handleInspectExistingPool}
+                >
+                  {poolInspectionLoading ? "INSPECTING EXISTING DEVNET POOL..." : "INSPECT EXISTING METEORA POOL (READ ONLY)"}
+                </button>
+
+                {poolInspectionMessage && (
+                  <p style={{ color: poolInspectionResult ? "#75E0AE" : "#FFB4C2", marginTop: "16px", lineHeight: "1.7", overflowWrap: "anywhere" }}>
+                    {poolInspectionMessage}
+                  </p>
+                )}
+
+                {poolInspectionResult && (
+                  <pre style={{ marginTop: "14px", padding: "16px", borderRadius: "9px", background: "#100018", border: "1px solid #70418A", color: "#E7C9F5", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "12px", lineHeight: "1.6" }}>
+                    {JSON.stringify(poolInspectionResult, null, 2)}
+                  </pre>
+                )}
+
+                <p style={{ color: "#A98BB7", fontSize: "12px", marginTop: "14px", lineHeight: "1.6" }}>
+                  No create-pool action is available in this screen while we verify the existing pool and position. Do not submit another pool transaction.
+                </p>
+              </div>
             )}
           </section>
         </div>
@@ -2839,6 +3147,121 @@ const handleCreateDevnetToken = async () => {
             <p style={{ ...panelStyle, color: "#DDAAFF", lineHeight: "1.7" }}>{paymentMessage}</p>
           )}
 
+          <section style={panelStyle}>
+            <h2 style={{ color: "#DDAAFF", fontSize: "22px" }}>
+              EXISTING DAMN (DMN) DEVNET AUDIT
+            </h2>
+            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
+              Switch Phantom to the developer wallet that created DMN before running this check.
+              It inspects the existing token mint, authority status, Meteora DAMM v2 pool, vault
+              balances and position. This is read-only: it will not create another token or pool,
+              add liquidity, revoke authorities or request a transaction signature.
+            </p>
+            <p style={{ color: "#A98BB7", fontSize: "12px", marginTop: "12px", overflowWrap: "anywhere" }}>
+              Mint: 5R7Kk9it8E9SDqmyWt3mueBVrPdmku4rSKFaKsu3HPFG
+            </p>
+            <p style={{ color: "#A98BB7", fontSize: "12px", marginTop: "6px", overflowWrap: "anywhere" }}>
+              Pool: A8y7nYjtgMbVLrBAu6Lumkprr3nLqsoKKHtK1xCLC3Zg
+            </p>
+            <button
+              type="button"
+              disabled={adminAuditLoading}
+              style={{
+                ...primaryButtonStyle,
+                background: "linear-gradient(90deg, #176B48, #26966B)",
+                opacity: adminAuditLoading ? 0.65 : 1,
+              }}
+              onClick={handleAdminAuditExistingDamn}
+            >
+              {adminAuditLoading ? "INSPECTING DEVNET..." : "RUN READ-ONLY DMN AUDIT"}
+            </button>
+            {adminAuditMessage && (
+              <p
+                style={{
+                  color: adminAuditResult ? "#75E0AE" : "#FFB4C2",
+                  marginTop: "16px",
+                  lineHeight: "1.7",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {adminAuditMessage}
+              </p>
+            )}
+            {adminAuditResult && (
+              <pre
+                style={{
+                  marginTop: "14px",
+                  padding: "16px",
+                  borderRadius: "9px",
+                  background: "#100018",
+                  border: "1px solid #70418A",
+                  color: "#E7C9F5",
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  fontSize: "12px",
+                  lineHeight: "1.6",
+                }}
+              >
+                {JSON.stringify(adminAuditResult, null, 2)}
+              </pre>
+            )}
+          </section>
+
+          <section style={panelStyle}>
+            <h2 style={{ color: "#DDAAFF", fontSize: "22px" }}>
+              DMN ON-CHAIN TOKEN METADATA
+            </h2>
+            <p style={{ color: "#C9ACD8", marginTop: "12px", lineHeight: "1.7" }}>
+              This section works only with the existing Damn (DMN) Devnet mint. It does not mint tokens,
+              change the supply, touch the Meteora pool or revoke authorities. First inspect the metadata
+              account, then upload the JSON, and only then decide whether to submit the separate metadata
+              transaction in Phantom.
+            </p>
+            <button
+              type="button"
+              disabled={damnMetadataLoading}
+              style={{ ...primaryButtonStyle, background: "linear-gradient(90deg, #176B48, #26966B)", opacity: damnMetadataLoading ? 0.65 : 1 }}
+              onClick={handleInspectDamnMetadata}
+            >
+              {damnMetadataLoading ? "CHECKING METADATA..." : "INSPECT DMN METADATA (READ ONLY)"}
+            </button>
+            <button
+              type="button"
+              disabled={damnMetadataUploadLoading || Boolean(damnMetadataResult?.exists)}
+              style={{ ...primaryButtonStyle, opacity: damnMetadataUploadLoading || damnMetadataResult?.exists ? 0.55 : 1 }}
+              onClick={handleUploadDamnMetadataJson}
+            >
+              {damnMetadataUploadLoading ? "UPLOADING JSON..." : "UPLOAD DMN METADATA JSON TO SUPABASE"}
+            </button>
+            {damnMetadataUri && (
+              <div style={{ marginTop: "14px", padding: "14px", borderRadius: "9px", background: "#160020", border: "1px solid #70418A" }}>
+                <p style={{ color: "#DDAAFF", fontWeight: "bold" }}>METADATA JSON URI</p>
+                <p style={{ color: "#C9ACD8", marginTop: "8px", overflowWrap: "anywhere", fontSize: "13px" }}>{damnMetadataUri}</p>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={!damnMetadataUri || damnMetadataCreateLoading || Boolean(damnMetadataResult?.exists)}
+              style={{ ...primaryButtonStyle, background: "linear-gradient(90deg, #8A5A12, #C18A2E)", opacity: !damnMetadataUri || damnMetadataCreateLoading || damnMetadataResult?.exists ? 0.55 : 1 }}
+              onClick={handleCreateDamnMetadata}
+            >
+              {damnMetadataCreateLoading ? "WAITING FOR PHANTOM / VERIFYING..." : "CREATE DMN METADATA ON DEVNET"}
+            </button>
+            <p style={{ color: "#FFCF8A", fontSize: "12px", lineHeight: "1.7", marginTop: "12px" }}>
+              The final button requests a Phantom signature for a Devnet metadata-account transaction and uses a small amount of Devnet SOL for network fees and account rent. Review the transaction details carefully. Do not use a mainnet wallet.
+            </p>
+            {damnMetadataMessage && (
+              <p style={{ color: damnMetadataResult?.exists || damnMetadataResult?.success ? "#75E0AE" : "#FFB4C2", marginTop: "16px", lineHeight: "1.7", overflowWrap: "anywhere" }}>
+                {damnMetadataMessage}
+              </p>
+            )}
+            {damnMetadataResult && (
+              <pre style={{ marginTop: "14px", padding: "16px", borderRadius: "9px", background: "#100018", border: "1px solid #70418A", color: "#E7C9F5", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "12px", lineHeight: "1.6" }}>
+                {JSON.stringify(damnMetadataResult, null, 2)}
+              </pre>
+            )}
+          </section>
+
           {applications.length === 0 ? (
             <section
               style={{
@@ -2876,8 +3299,7 @@ const handleCreateDevnetToken = async () => {
                 application.paymentStatus ===
                 "Awaiting admin confirmation";
 
-              const isTokenPending =
-                application.status === "Token details submitted";
+              const isTokenPending = false; // Identity is saved in the workspace; final review follows mint and pool evidence.
 
               const isCreationPending =
                 application.status === "Token creation submitted";
@@ -3265,7 +3687,7 @@ const handleCreateDevnetToken = async () => {
                           letterSpacing: "1px",
                         }}
                       >
-                        SUBMITTED TOKEN DETAILS
+                        TOKEN IDENTITY & MINT DETAILS
                       </p>
 
                       {application.tokenDetails.logoPath && (
@@ -3319,88 +3741,9 @@ const handleCreateDevnetToken = async () => {
                         {application.tokenDetails.submittedAt}
                       </p>
 
-                      {isTokenPending && (
-                        <>
-                          <p
-                            style={{
-                              color: "#E7C9F5",
-                              marginTop: "20px",
-                              fontWeight: "bold",
-                            }}
-                          >
-                            TOKEN REVIEW REQUIRED
-                          </p>
-
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: "12px",
-                              flexWrap: "wrap",
-                              marginTop: "15px",
-                            }}
-                          >
-                            <button
-                              style={{
-                                ...primaryButtonStyle,
-                                flex: "1 1 180px",
-                                marginTop: 0,
-                                background:
-                                  "linear-gradient(90deg, #087A50, #22B879)",
-                              }}
-                              onClick={() =>
-                                updateApplicationStatus(
-                                  application.id,
-                                  "Token approved"
-                                )
-                              }
-                            >
-                              APPROVE TOKEN DETAILS
-                            </button>
-
-                            <button
-                              style={{
-                                ...backButtonStyle,
-                                flex: "1 1 180px",
-                                borderColor: "#D96A86",
-                                color: "#FFB4C2",
-                              }}
-                              onClick={() =>
-                                updateApplicationStatus(
-                                  application.id,
-                                  "Token rejected"
-                                )
-                              }
-                            >
-                              REJECT TOKEN DETAILS
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      {application.status === "Token approved" && (
-                        <p
-                          style={{
-                            color: "#75E0AE",
-                            marginTop: "20px",
-                            fontWeight: "bold",
-                          }}
-                        >
-                          TOKEN DETAILS APPROVED — READY FOR TOKEN
-                          CREATION
-                        </p>
-                      )}
-
-                      {application.status === "Token rejected" && (
-                        <p
-                          style={{
-                            color: "#FF9AAB",
-                            marginTop: "20px",
-                            fontWeight: "bold",
-                          }}
-                        >
-                          TOKEN DETAILS REJECTED
-                        </p>
-                      )}
+                      <p style={{ color: "#A98BB7", fontSize: "12px", marginTop: "8px" }}>
+                        TOKEN IDENTITY IS SAVED. FINAL ADMIN REVIEW OCCURS AFTER MINT AND LIQUIDITY EVIDENCE ARE SUBMITTED.
+                      </p>
                     </div>
                   )}
 
@@ -3596,9 +3939,13 @@ const handleCreateDevnetToken = async () => {
                           lineHeight: "1.6",
                         }}
                       >
-                        {application.status === "Approved"
-                          ? "This concept has been approved. The developer can now submit token details."
-                          : "This concept has been rejected."}
+                        {application.status === "Rejected"
+                          ? "This concept has been rejected."
+                          : application.status === "Platform fee required"
+                            ? "This concept has been approved. The developer must complete the Devnet platform-fee test transfer next."
+                            : application.status === "Approved"
+                              ? "This concept has been approved. The developer can now submit token details."
+                              : `Current status: ${application.status}.`}
                       </p>
                     )}
                 </article>
